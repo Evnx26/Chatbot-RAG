@@ -7,27 +7,12 @@ which bypasses RLS, so removing a query filter turns the tests here red.
 
 import uuid
 
-import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from app import db
-from app.main import app
 from app.security import AuthContext, create_access_token
 
 from .test_auth_api import auth, signup
-
-
-@pytest.fixture
-def client():
-    with TestClient(app) as c:
-        yield c
-
-
-@pytest.fixture
-def rls_bypassed(monkeypatch, owner_engine):
-    """Every application session uses the owner role: RLS does not apply at all."""
-    monkeypatch.setattr(db, "get_engine", lambda: owner_engine)
 
 
 def _admin_count_seen_with_context(owner_engine, business_id: uuid.UUID) -> int:

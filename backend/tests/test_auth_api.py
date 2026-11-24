@@ -1,18 +1,9 @@
 import jwt
-import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from app.config import get_settings
-from app.main import app
 
 PASSWORD = "password-uji-123"
-
-
-@pytest.fixture
-def client():
-    with TestClient(app) as c:
-        yield c
 
 
 def signup(client, name: str, email: str, password: str = PASSWORD):

@@ -13,6 +13,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from dotenv import dotenv_values
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -91,3 +92,35 @@ def two_businesses(owner_engine):
             )
             ids[key] = {"business_id": business_id, "admin_id": admin_id}
     return ids
+
+
+@pytest.fixture
+def client():
+    from app.main import app
+
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture
+def rls_bypassed(monkeypatch, owner_engine):
+    """Every application session uses the owner role: RLS does not apply at all."""
+    from app import db
+
+    monkeypatch.setattr(db, "get_engine", lambda: owner_engine)
+
+
+@pytest.fixture
+def fake_models(monkeypatch):
+    """Replace the model provider with deterministic fakes (see tests/fakes.py).
+
+    Returns the ScriptedChat so tests can steer it and inspect the prompts it saw.
+    """
+    from app.ai import models
+
+    from .fakes import HashEmbeddings, ScriptedChat
+
+    chat = ScriptedChat()
+    monkeypatch.setattr(models, "get_embeddings", lambda: HashEmbeddings())
+    monkeypatch.setattr(models, "get_chat_model", lambda: chat)
+    return chat

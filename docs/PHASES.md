@@ -17,7 +17,7 @@ Status: ⬜ belum · 🟨 sedang · ✅ selesai
 - Admin bisa signup, login, dan melihat halaman dashboard kosong.
 - Ada test yang membuktikan Admin Business A tidak bisa membaca data Business B, baik lewat API maupun lewat query langsung dengan RLS aktif.
 
-## ⬜ Fase 1 – Knowledge & RAG
+## ✅ Fase 1 – Knowledge & RAG
 
 - Upload Knowledge berformat PDF, TXT/MD, dan DOCX, lalu chunking dan embedding lewat NVIDIA (`NVIDIAEmbeddings`) ke pgvector.
 - Halaman Knowledge di dashboard: upload, daftar, dan hapus.

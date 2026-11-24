@@ -5,11 +5,18 @@ requires-python = ">=3.13"
 dependencies = [
     "alembic>=1.20.1",
     "fastapi>=0.165.0",
+    "langchain-nvidia-ai-endpoints>=1.5.0",
+    "langchain-text-splitters>=1.2.0",
+    "langgraph>=1.2.24",
+    "pgvector>=0.5.1",
     "psycopg[binary]>=3.3.9",
     "pwdlib[argon2]>=0.4.2",
     "pydantic-settings>=2.16.3",
     "pydantic[email]>=2.14.4",
     "pyjwt>=2.15.1",
+    "pypdf>=7.1.1",
+    "python-docx>=1.2.0",
+    "python-multipart>=0.0.34",
     "sqlalchemy>=2",
     "uvicorn[standard]>=0.54.0",
 ]

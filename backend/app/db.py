@@ -1,5 +1,6 @@
 import uuid
 from collections.abc import Iterator
+from contextlib import contextmanager
 from functools import lru_cache
 
 from sqlalchemy import Connection, Engine, create_engine, text
@@ -43,3 +44,17 @@ def business_session(business_id: uuid.UUID) -> Iterator[Session]:
     with _new_session() as session:
         set_business_context(session, business_id)
         yield session
+
+
+@contextmanager
+def business_scope(business_id: uuid.UUID) -> Iterator[Session]:
+    """Short-lived unit of work for one Business: commits on success, rolls back on error.
+
+    Use this (not the request-scoped dependency) for work that must not hold a
+    DB connection open, such as around slow LLM calls. The Business context lives
+    only inside the scope: after commit it is gone, so open a new scope to continue.
+    """
+    with _new_session() as session:
+        set_business_context(session, business_id)
+        yield session
+        session.commit()

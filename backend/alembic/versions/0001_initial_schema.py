@@ -9,27 +9,12 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
+from app.rls import enable_business_rls
+
 revision = "0001"
 down_revision = None
 branch_labels = None
 depends_on = None
-
-# Every Business-owned table MUST call enable_business_rls() with the column that
-# points to its owning Business (business_id, or id for the business table).
-BUSINESS_PREDICATE = "app_current_business_id()"
-
-
-def enable_business_rls(table: str, column: str) -> None:
-    op.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
-    # FORCE: the table owner is subject to the policy too (superusers still bypass).
-    op.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY")
-    op.execute(
-        f"""
-        CREATE POLICY business_isolation ON {table}
-          USING ({column} = {BUSINESS_PREDICATE})
-          WITH CHECK ({column} = {BUSINESS_PREDICATE})
-        """
-    )
 
 
 def upgrade() -> None:

@@ -1,5 +1,5 @@
+import Link from "next/link";
 import { Suspense } from "react";
-import { logout } from "@/app/actions";
 import { getCurrentAdmin } from "@/lib/auth";
 
 export const metadata = { title: "Dashboard · Chatbot RAG UMKM" };
@@ -7,41 +7,33 @@ export const metadata = { title: "Dashboard · Chatbot RAG UMKM" };
 export default function DashboardPage() {
   // Reading the session is request-time data, so it must sit inside <Suspense>.
   return (
-    <Suspense fallback={<p className="p-8 text-sm text-foreground/60">Memuat dashboard…</p>}>
-      <Dashboard />
+    <Suspense fallback={<p className="text-sm text-foreground/60">Memuat dashboard…</p>}>
+      <Welcome />
     </Suspense>
   );
 }
 
-async function Dashboard() {
-  const { admin, business } = await getCurrentAdmin();
+async function Welcome() {
+  const { admin } = await getCurrentAdmin();
 
   return (
-    <div className="flex flex-1 flex-col">
-      <header className="flex items-center justify-between border-b border-foreground/10 px-6 py-4">
-        <div>
-          <p className="text-sm font-semibold">{business.name}</p>
-          <p className="text-xs text-foreground/60">
-            {admin.full_name} · {admin.email}
-          </p>
-        </div>
-        <form action={logout}>
-          <button
-            type="submit"
-            className="rounded-lg border border-foreground/20 px-3 py-1.5 text-sm transition hover:bg-foreground/5"
-          >
-            Keluar
-          </button>
-        </form>
-      </header>
-
-      <main className="flex-1 px-6 py-10">
+    <div className="mx-auto w-full max-w-3xl space-y-6">
+      <div>
         <h1 className="text-xl font-semibold tracking-tight">Selamat datang, {admin.full_name}</h1>
         <p className="mt-1 text-sm text-foreground/60">
-          Dashboard Anda masih kosong. Knowledge, Product, dan Lead akan muncul di sini
-          seiring fitur ditambahkan.
+          Mulai dengan mengisi Knowledge supaya chatbot bisa menjawab pertanyaan Visitor. Product
+          dan Lead akan muncul di sini seiring fitur ditambahkan.
         </p>
-      </main>
+      </div>
+      <Link
+        href="/dashboard/knowledge"
+        className="block rounded-lg border border-foreground/10 px-4 py-4 transition hover:bg-foreground/5"
+      >
+        <p className="text-sm font-semibold">Knowledge</p>
+        <p className="mt-0.5 text-xs text-foreground/60">
+          Unggah FAQ, ongkir, retur, dan panduan ukuran untuk chatbot.
+        </p>
+      </Link>
     </div>
   );
 }
