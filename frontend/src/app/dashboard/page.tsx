@@ -5,7 +5,7 @@ import { getCurrentAdmin } from "@/lib/auth";
 export const metadata = { title: "Dashboard · Chatbot RAG UMKM" };
 
 export default function DashboardPage() {
-  // Membaca sesi = data request-time, jadi harus di dalam <Suspense>.
+  // Reading the session is request-time data, so it must sit inside <Suspense>.
   return (
     <Suspense fallback={<p className="p-8 text-sm text-foreground/60">Memuat dashboard…</p>}>
       <Dashboard />

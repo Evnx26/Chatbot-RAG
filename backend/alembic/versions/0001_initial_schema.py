@@ -14,29 +14,44 @@ down_revision = None
 branch_labels = None
 depends_on = None
 
-# Tabel milik Business: kolom tenant-nya dan nama tabel.
-# Setiap tabel baru milik Business WAJIB ditambahkan lewat enable_tenant_rls().
-TENANT_ISOLATION_PREDICATE = "app_current_business_id()"
+# Every Business-owned table MUST call enable_business_rls() with the column that
+# points to its owning Business (business_id, or id for the business table).
+BUSINESS_PREDICATE = "app_current_business_id()"
 
 
-def enable_tenant_rls(table: str, column: str) -> None:
+def enable_business_rls(table: str, column: str) -> None:
     op.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
-    # FORCE: pemilik tabel pun tunduk pada policy (superuser tetap bypass).
+    # FORCE: the table owner is subject to the policy too (superusers still bypass).
     op.execute(f"ALTER TABLE {table} FORCE ROW LEVEL SECURITY")
     op.execute(
         f"""
-        CREATE POLICY tenant_isolation ON {table}
-          USING ({column} = {TENANT_ISOLATION_PREDICATE})
-          WITH CHECK ({column} = {TENANT_ISOLATION_PREDICATE})
+        CREATE POLICY business_isolation ON {table}
+          USING ({column} = {BUSINESS_PREDICATE})
+          WITH CHECK ({column} = {BUSINESS_PREDICATE})
         """
     )
 
 
 def upgrade() -> None:
+    # app_user is created by db/init/01-app-role.sh, which only runs when the
+    # Postgres volume is first created. Fail with a clear message if the role is missing.
+    op.execute(
+        """
+        DO $$
+        BEGIN
+          IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_user') THEN
+            RAISE EXCEPTION 'Role app_user belum ada. db/init/01-app-role.sh hanya jalan '
+              'saat volume Postgres pertama kali dibuat. Untuk volume lama jalankan: '
+              'docker compose down -v';
+          END IF;
+        END $$
+        """
+    )
+
     op.execute("CREATE EXTENSION IF NOT EXISTS vector")
 
-    # Konteks tenant per transaksi. Kalau belum di-set, hasilnya NULL, sehingga
-    # policy tidak meloloskan satu baris pun (fail closed).
+    # Business context per transaction. If it is not set the result is NULL, so the
+    # policy lets no row through (fail closed).
     op.execute(
         """
         CREATE FUNCTION app_current_business_id() RETURNS uuid
@@ -54,13 +69,14 @@ def upgrade() -> None:
             server_default=sa.text("gen_random_uuid()"),
         ),
         sa.Column("name", sa.Text, nullable=False),
-        sa.Column("slug", sa.Text, nullable=False, unique=True),
+        sa.Column("slug", sa.Text, nullable=False),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
             server_default=sa.func.now(),
             nullable=False,
         ),
+        sa.UniqueConstraint("slug", name="uq_business_slug"),
     )
     op.create_table(
         "admin",
@@ -87,7 +103,7 @@ def upgrade() -> None:
         ),
     )
     op.create_index("ix_admin_business_id", "admin", ["business_id"])
-    # Login hanya memakai email + password, jadi email unik secara global.
+    # Login uses only email + password, so the email is globally unique.
     op.execute("CREATE UNIQUE INDEX uq_admin_email_lower ON admin (lower(email))")
 
     op.create_table(
@@ -108,12 +124,12 @@ def upgrade() -> None:
         ),
     )
 
-    enable_tenant_rls("business", "id")
-    enable_tenant_rls("admin", "business_id")
+    enable_business_rls("business", "id")
+    enable_business_rls("admin", "business_id")
 
-    # Login perlu mencari Admin lewat email SEBELUM konteks tenant ada, padahal
-    # RLS menyembunyikan semua baris. Jalur sempit ini dijalankan dengan hak
-    # pemilik fungsi (bypass RLS) dan hanya mengembalikan satu Admin per email.
+    # Login must look an Admin up by email BEFORE any Business context exists, yet
+    # RLS hides every row. This narrow path runs with the function owner's rights
+    # (bypassing RLS) and returns at most one Admin per email.
     op.execute(
         """
         CREATE FUNCTION auth_find_admin_by_email(p_email text)
@@ -133,8 +149,8 @@ def upgrade() -> None:
     op.execute("REVOKE ALL ON FUNCTION auth_find_admin_by_email(text) FROM PUBLIC")
     op.execute("GRANT EXECUTE ON FUNCTION auth_find_admin_by_email(text) TO app_user")
 
-    # Hak minimum untuk app_user. super_admin sengaja tidak diberi hak apa pun
-    # (ADR 0003); hak itu baru ditambahkan di Fase 6 bila diperlukan.
+    # Minimum privileges for app_user. super_admin is deliberately granted nothing
+    # (ADR 0003); grants are only added in Phase 6 if needed.
     op.execute("GRANT SELECT, INSERT, UPDATE ON business, admin TO app_user")
 
 

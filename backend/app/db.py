@@ -2,7 +2,7 @@ import uuid
 from collections.abc import Iterator
 from functools import lru_cache
 
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import get_settings, require
@@ -19,12 +19,12 @@ def _new_session() -> Session:
     return sessionmaker(get_engine(), expire_on_commit=False)()
 
 
-def set_tenant(session: Session, business_id: uuid.UUID) -> None:
-    """Pasang konteks Business untuk transaksi ini.
+def set_business_context(session: Session | Connection, business_id: uuid.UUID) -> None:
+    """Set the Business context for this transaction (Session or Connection).
 
-    `true` membuat setting berlaku per transaksi saja, jadi koneksi yang
-    dikembalikan ke pool tidak membawa konteks ke request berikutnya.
-    Setelah commit, konteks hilang dan query berikutnya tidak melihat apa pun.
+    `true` scopes the setting to the current transaction, so a connection
+    returned to the pool does not carry the context into the next request.
+    After a commit the context is gone and later queries see nothing.
     """
     session.execute(
         text("SELECT set_config('app.current_business_id', :bid, true)"),
@@ -33,13 +33,13 @@ def set_tenant(session: Session, business_id: uuid.UUID) -> None:
 
 
 def anonymous_session() -> Iterator[Session]:
-    """Sesi tanpa konteks Business: RLS menyembunyikan semua data tenant.
-    Untuk signup (konteks dipasang sendiri) dan login (lewat fungsi SECURITY DEFINER)."""
+    """Session without a Business context: RLS hides all Business-owned data.
+    For signup (sets its own context) and login (via the SECURITY DEFINER function)."""
     with _new_session() as session:
         yield session
 
 
-def tenant_session(business_id: uuid.UUID) -> Iterator[Session]:
+def business_session(business_id: uuid.UUID) -> Iterator[Session]:
     with _new_session() as session:
-        set_tenant(session, business_id)
+        set_business_context(session, business_id)
         yield session

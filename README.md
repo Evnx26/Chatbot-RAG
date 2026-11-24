@@ -17,6 +17,13 @@ docker compose up -d --build
 
 `docker compose up` menjalankan migrasi Alembic dan seed (Super Admin dan Business "Toko Demo", kredensialnya dari `.env`). Seed idempotent, aman dijalankan berulang.
 
+Role database `app_user` hanya dibuat saat volume Postgres pertama kali dibuat. Kalau migrasi gagal dengan pesan `Role app_user belum ada` (volume lama dari sebelum role itu ada), reset volume-nya. Ini menghapus semua data lokal:
+
+```powershell
+docker compose down -v
+docker compose up -d --build
+```
+
 ## Test backend
 
 Butuh database dari compose sedang berjalan (`docker compose up -d db`).

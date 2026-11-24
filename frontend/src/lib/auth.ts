@@ -3,22 +3,22 @@ import { redirect } from "next/navigation";
 import { backendFetch } from "./api";
 import { getSessionToken } from "./session";
 
-export type Me = {
+export type CurrentAdmin = {
   admin: { id: string; email: string; full_name: string };
   business: { id: string; name: string; slug: string };
 };
 
 /**
- * Admin yang sedang login, diverifikasi ke backend pada setiap pemanggilan.
- * Harus dipanggil dari dalam <Suspense> (membaca cookie = data request-time).
+ * The currently logged-in Admin, verified against the backend on every call.
+ * Must be called from inside <Suspense> (reading cookies = request-time data).
  */
-export async function getCurrentAdmin(): Promise<Me> {
+export async function getCurrentAdmin(): Promise<CurrentAdmin> {
   const token = await getSessionToken();
   if (!token) redirect("/login");
 
   const res = await backendFetch("/auth/me", { token });
-  // Token kedaluwarsa atau tidak valid: cookie tidak bisa dihapus saat render,
-  // jadi hapusnya lewat route handler lalu lanjut ke /login.
+  // Expired or invalid token: a cookie cannot be deleted during render, so delete
+  // it in a route handler and then continue to /login.
   if (res.status === 401) redirect("/session-expired");
   if (!res.ok) throw new Error(`Backend /auth/me gagal: ${res.status}`);
   return res.json();

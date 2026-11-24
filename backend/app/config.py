@@ -1,20 +1,23 @@
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+JWT_SECRET_MIN_LENGTH = 32
 
 
 class Settings(BaseSettings):
-    """Semua nilai datang dari environment (docker-compose menyuplainya).
+    """All values come from the environment (docker-compose supplies them).
 
-    Setiap service hanya menerima variabel yang dia butuhkan, jadi semuanya
-    opsional di sini dan baru divalidasi lewat `require()` saat dipakai.
+    Each service only receives the variables it needs, so every field is
+    optional here and is validated through `require()` when actually used.
     """
 
     model_config = SettingsConfigDict(extra="ignore")
 
-    # URL koneksi sebagai app_user (tunduk pada RLS). Dipakai FastAPI.
+    # Connection URL as app_user (subject to RLS). Used by FastAPI.
     database_url: str | None = None
-    # URL koneksi sebagai migrator/owner. Dipakai Alembic dan seed saja.
+    # Connection URL as migrator/owner. Used by Alembic and the seed only.
     migrator_database_url: str | None = None
 
     jwt_secret: str | None = None
@@ -24,6 +27,15 @@ class Settings(BaseSettings):
     seed_super_admin_password: str | None = None
     seed_demo_admin_email: str | None = None
     seed_demo_admin_password: str | None = None
+
+    @field_validator("jwt_secret")
+    @classmethod
+    def _jwt_secret_long_enough(cls, value: str | None) -> str | None:
+        # Unset/empty passes here: services without JWT (migrate) do not need it,
+        # and require() rejects it when it is actually used.
+        if value and len(value) < JWT_SECRET_MIN_LENGTH:
+            raise ValueError(f"JWT_SECRET minimal {JWT_SECRET_MIN_LENGTH} karakter")
+        return value
 
 
 @lru_cache

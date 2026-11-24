@@ -4,8 +4,8 @@ import { cookies } from "next/headers";
 const COOKIE_NAME = "session";
 const FALLBACK_MAX_AGE_SECONDS = 60 * 60;
 
-// Masa hidup cookie mengikuti `exp` di JWT. Hanya untuk umur cookie:
-// keabsahan token tetap diputuskan backend.
+// The cookie lifetime follows the JWT `exp`. This only sets the cookie's age:
+// whether the token is valid is still decided by the backend.
 function secondsUntilExpiry(token: string): number {
   try {
     const payload = JSON.parse(
@@ -22,8 +22,7 @@ export async function setSession(token: string) {
   (await cookies()).set(COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: "lax",
-    // Aktifkan lewat env bila nanti dijalankan di balik HTTPS.
-    secure: process.env.COOKIE_SECURE === "true",
+    // Local HTTP only in this project. Add `secure: true` if HTTPS is ever used.
     path: "/",
     maxAge: secondsUntilExpiry(token),
   });

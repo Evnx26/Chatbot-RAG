@@ -71,7 +71,7 @@ def test_me_requires_valid_token(client):
     assert client.get("/auth/me").status_code == 401
     assert client.get("/auth/me", headers=auth("bukan.token.valid")).status_code == 401
     forged = jwt.encode(
-        {"sub": "00000000-0000-0000-0000-000000000000", "bid": "00000000-0000-0000-0000-000000000000",
+        {"sub": "00000000-0000-0000-0000-000000000000", "business_id": "00000000-0000-0000-0000-000000000000",
          "role": "admin", "exp": 4102444800},
         "secret-salah-secret-salah-secret-salah",
         "HS256",
@@ -88,7 +88,7 @@ def test_token_for_deleted_admin_is_rejected(client, owner_engine):
 
 def test_super_admin_role_token_is_rejected_on_admin_endpoints(client):
     token = jwt.encode(
-        {"sub": "00000000-0000-0000-0000-000000000000", "bid": "00000000-0000-0000-0000-000000000000",
+        {"sub": "00000000-0000-0000-0000-000000000000", "business_id": "00000000-0000-0000-0000-000000000000",
          "role": "super_admin", "exp": 4102444800},
         get_settings().jwt_secret,
         "HS256",
@@ -96,7 +96,7 @@ def test_super_admin_role_token_is_rejected_on_admin_endpoints(client):
     assert client.get("/auth/me", headers=auth(token)).status_code == 401
 
 
-# --- isolasi lewat API ---
+# --- isolation through the API ---
 
 
 def test_admin_a_cannot_reach_business_b_via_api(client):
@@ -110,10 +110,43 @@ def test_admin_a_cannot_reach_business_b_via_api(client):
 
     assert client.get(f"/admins/{admin_b_id}", headers=auth(token_a)).status_code == 404
     assert client.get(f"/admins/{admin_a_id}", headers=auth(token_a)).status_code == 200
-    # Sebaliknya juga berlaku.
+    # The reverse holds too.
     assert client.get(f"/admins/{admin_a_id}", headers=auth(token_b)).status_code == 404
 
 
 def test_admin_endpoints_require_auth(client):
     assert client.get("/admins").status_code == 401
     assert client.get("/admins/00000000-0000-0000-0000-000000000000").status_code == 401
+
+
+# --- signup: tell IntegrityError causes apart ---
+
+
+def test_signup_retries_with_new_slug_when_slug_collides(client, monkeypatch):
+    from app.routers import auth as auth_router
+
+    slugs = iter(["same-slug", "same-slug", "other-slug"])
+    monkeypatch.setattr(auth_router, "_slugify", lambda name: next(slugs))
+    assert signup(client, "Toko Satu", "satu@example.com").status_code == 201
+    # The first attempt collides on the slug and the second succeeds. Not a 409 "email".
+    assert signup(client, "Toko Dua", "dua@example.com").status_code == 201
+
+
+def test_signup_slug_collision_is_not_reported_as_duplicate_email(client, monkeypatch):
+    from app.routers import auth as auth_router
+
+    monkeypatch.setattr(auth_router, "_slugify", lambda name: "always-same")
+    assert signup(client, "Toko Satu", "satu@example.com").status_code == 201
+    res = signup(client, "Toko Dua", "dua@example.com")
+    assert res.status_code == 503
+    assert "Email" not in res.json()["detail"]
+
+
+def test_me_returns_only_own_business_with_rls_active(client):
+    token_a = signup(client, "Toko A", "a@example.com").json()["access_token"]
+    token_b = signup(client, "Toko B", "b@example.com").json()["access_token"]
+    me_a = client.get("/auth/me", headers=auth(token_a)).json()
+    me_b = client.get("/auth/me", headers=auth(token_b)).json()
+    assert (me_a["business"]["name"], me_a["admin"]["email"]) == ("Toko A", "a@example.com")
+    assert (me_b["business"]["name"], me_b["admin"]["email"]) == ("Toko B", "b@example.com")
+    assert me_a["business"]["id"] != me_b["business"]["id"]

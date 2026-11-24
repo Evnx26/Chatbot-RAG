@@ -1,7 +1,7 @@
-"""Seed idempotent: Super Admin dan Business "Toko Demo" beserta Admin-nya.
+"""Idempotent seed: the Super Admin and the "Toko Demo" Business with its Admin.
 
-Dijalankan sebagai migrator/owner (bypass RLS), karena membuat data lintas
-Business adalah tugas operator, bukan tugas aplikasi.
+Runs as migrator/owner (bypasses RLS), because creating data across Businesses
+is an operator task, not an application task.
 """
 
 from sqlalchemy import create_engine, text
@@ -39,7 +39,17 @@ def seed() -> None:
             business_id = business.id
 
         demo_email = require(settings.seed_demo_admin_email, "SEED_DEMO_ADMIN_EMAIL").lower()
-        if session.scalar(text("SELECT 1 FROM admin WHERE lower(email) = :e"), {"e": demo_email}) is None:
+        owner_business_id = session.scalar(
+            text("SELECT business_id FROM admin WHERE lower(email) = :e"), {"e": demo_email}
+        )
+        if owner_business_id is not None and owner_business_id != business_id:
+            # The demo email is already used by an Admin in another Business
+            # (e.g. via signup). Silently skipping would leave Toko Demo without an Admin.
+            raise RuntimeError(
+                f"SEED_DEMO_ADMIN_EMAIL ({demo_email}) sudah dipakai Admin di Business lain. "
+                "Ganti email demo di .env atau hapus Admin tersebut."
+            )
+        if owner_business_id is None:
             session.add(
                 Admin(
                     business_id=business_id,

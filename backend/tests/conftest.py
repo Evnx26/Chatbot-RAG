@@ -1,8 +1,8 @@
-"""Test jalan terhadap Postgres sungguhan di docker-compose (SQLite tidak punya RLS).
+"""Tests run against the real Postgres in docker-compose (SQLite has no RLS).
 
-Setiap sesi test membuat database `chatbot_test` baru lewat role owner, menjalankan
-migrasi Alembic, lalu seluruh assertion dijalankan sebagai `app_user`.
-Fixture seed/cleanup memakai role owner. Assertion tidak boleh memakainya.
+Each test session creates a fresh `chatbot_test` database through the owner role,
+runs the Alembic migrations, then runs every assertion as `app_user`.
+Seed/cleanup fixtures use the owner role. Assertions must not.
 """
 
 import os
@@ -26,7 +26,7 @@ OWNER_URL = f"postgresql+psycopg://{_owner}@{_host}/{TEST_DB}"
 OWNER_ADMIN_URL = f"postgresql+psycopg://{_owner}@{_host}/postgres"
 APP_URL = f"postgresql+psycopg://app_user:{_env['APP_DB_PASSWORD']}@{_host}/{TEST_DB}"
 
-# Harus diset sebelum `app` di-import oleh test mana pun.
+# Must be set before any test imports `app`.
 os.environ["DATABASE_URL"] = APP_URL
 os.environ["MIGRATOR_DATABASE_URL"] = OWNER_URL
 os.environ["JWT_SECRET"] = "test-secret-" + "x" * 32
@@ -49,7 +49,7 @@ def _database():
 
 @pytest.fixture(scope="session")
 def owner_engine(_database):
-    """Role owner/superuser: melewati RLS. HANYA untuk seed dan cleanup."""
+    """Owner/superuser role: bypasses RLS. ONLY for seed and cleanup."""
     engine = create_engine(OWNER_URL)
     yield engine
     engine.dispose()
@@ -57,7 +57,7 @@ def owner_engine(_database):
 
 @pytest.fixture(scope="session")
 def app_engine(_database):
-    """Role app_user: sama persis dengan yang dipakai FastAPI. Tunduk pada RLS."""
+    """app_user role: exactly what FastAPI uses. Subject to RLS."""
     engine = create_engine(APP_URL)
     yield engine
     engine.dispose()
@@ -72,7 +72,7 @@ def _clean_tables(owner_engine):
 
 @pytest.fixture
 def two_businesses(owner_engine):
-    """Dua Business, masing-masing dengan satu Admin, dibuat lewat owner."""
+    """Two Businesses, each with one Admin, created through the owner role."""
     ids = {}
     with owner_engine.begin() as conn:
         for key in ("a", "b"):

@@ -1,8 +1,8 @@
 import { redirect } from "next/navigation";
 import { clearSession } from "@/lib/session";
 
-// Dipanggil saat backend menolak token. Menghapus cookie lalu kembali ke login,
-// supaya tidak terjadi loop /login -> /dashboard -> /login.
+// Called when the backend rejects the token. Deletes the cookie and goes back to
+// login, which avoids a /login -> /dashboard -> /login loop.
 export async function GET() {
   await clearSession();
   redirect("/login");

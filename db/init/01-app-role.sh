@@ -1,8 +1,8 @@
 #!/bin/sh
-# Dijalankan sekali saat volume Postgres pertama kali dibuat.
-# app_user dipakai FastAPI. Dia BUKAN superuser dan BUKAN pemilik tabel,
-# jadi Row-Level Security berlaku penuh untuk dia (lihat ADR 0001).
-# Role migrator (POSTGRES_USER) dipakai Alembic dan script seed.
+# Runs once, when the Postgres volume is first created.
+# app_user is used by FastAPI. It is NOT a superuser and NOT a table owner,
+# so Row-Level Security applies to it in full (see ADR 0001).
+# The migrator role (POSTGRES_USER) is used by Alembic and the seed script.
 set -e
 
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<EOSQL

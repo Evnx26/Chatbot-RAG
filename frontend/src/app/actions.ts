@@ -4,13 +4,13 @@ import { redirect } from "next/navigation";
 import { backendFetch } from "@/lib/api";
 import { clearSession, setSession } from "@/lib/session";
 
-// `values` mengembalikan isian (tanpa password) karena React 19 mengosongkan
-// form setelah action selesai; tanpa ini email hilang setiap kali gagal.
+// `values` returns the submitted fields (without the password) because React 19
+// resets the form after an action finishes; without it the email vanishes on every failure.
 export type FormState = { error?: string; values?: Record<string, string> };
 
 const SERVER_DOWN = "Server tidak dapat dihubungi. Coba lagi sebentar lagi.";
 
-function text(formData: FormData, key: string): string {
+function field(formData: FormData, key: string): string {
   return String(formData.get(key) ?? "").trim();
 }
 
@@ -22,8 +22,14 @@ async function post(path: string, json: unknown): Promise<Response | null> {
   }
 }
 
+// Store the token from the login/signup response in the cookie, then go to the dashboard.
+async function startSession(res: Response): Promise<never> {
+  await setSession((await res.json()).access_token);
+  redirect("/dashboard");
+}
+
 export async function login(_prev: FormState, formData: FormData): Promise<FormState> {
-  const email = text(formData, "email");
+  const email = field(formData, "email");
   const password = String(formData.get("password") ?? "");
   const values = { email };
   if (!email || !password) return { error: "Email dan password wajib diisi.", values };
@@ -34,14 +40,13 @@ export async function login(_prev: FormState, formData: FormData): Promise<FormS
   if (res.status === 422) return { error: "Format email tidak valid.", values };
   if (!res.ok) return { error: "Terjadi kesalahan. Coba lagi.", values };
 
-  await setSession((await res.json()).access_token);
-  redirect("/dashboard");
+  return startSession(res);
 }
 
 export async function signup(_prev: FormState, formData: FormData): Promise<FormState> {
-  const business_name = text(formData, "business_name");
-  const full_name = text(formData, "full_name");
-  const email = text(formData, "email");
+  const business_name = field(formData, "business_name");
+  const full_name = field(formData, "full_name");
+  const email = field(formData, "email");
   const password = String(formData.get("password") ?? "");
   const values = { business_name, full_name, email };
   if (!business_name || !full_name || !email || !password) {
@@ -57,8 +62,7 @@ export async function signup(_prev: FormState, formData: FormData): Promise<Form
   }
   if (!res.ok) return { error: "Terjadi kesalahan. Coba lagi.", values };
 
-  await setSession((await res.json()).access_token);
-  redirect("/dashboard");
+  return startSession(res);
 }
 
 export async function logout() {

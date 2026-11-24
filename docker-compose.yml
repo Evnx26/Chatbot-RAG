@@ -19,8 +19,8 @@ services:
       timeout: 3s
       retries: 10
 
-  # Satu kali jalan: migrasi (sebagai owner) lalu seed. Hanya service ini
-  # yang memegang kredensial owner; backend memakai app_user.
+  # One-shot: migrate (as owner) then seed. Only this service holds the owner
+  # credentials; the backend uses app_user.
   migrate:
     build: ./backend
     command: sh -c "alembic upgrade head && python -m app.seed"

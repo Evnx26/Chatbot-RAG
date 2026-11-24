@@ -9,7 +9,7 @@ target_metadata = Base.metadata
 
 
 def _url() -> str:
-    # Test bisa menimpa lewat config.set_main_option("sqlalchemy.url", ...).
+    # Tests can override this via config.set_main_option("sqlalchemy.url", ...).
     return config.get_main_option("sqlalchemy.url") or require(
         get_settings().migrator_database_url, "MIGRATOR_DATABASE_URL"
     )

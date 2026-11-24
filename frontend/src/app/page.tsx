@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-// Placeholder. Landing page fashion Toko Demo dibangun di Fase 2.
+// Placeholder. The Toko Demo fashion landing page is built in Phase 2.
 export default function Home() {
   return (
     <main className="flex flex-1 flex-col items-center justify-center gap-6 px-4 text-center">

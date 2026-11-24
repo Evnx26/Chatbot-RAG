@@ -1,7 +1,7 @@
 import "server-only";
 
-// Hanya dipakai dari server (Server Action / Server Component). Browser tidak
-// pernah memanggil backend langsung pada Fase 0, jadi token tidak menyentuh JS klien.
+// Server-only (Server Actions / Server Components). In Phase 0 the browser never
+// calls the backend directly, so the token never touches client JS.
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8000";
 
 type BackendInit = {
