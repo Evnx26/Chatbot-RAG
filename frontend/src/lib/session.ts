@@ -1,7 +1,7 @@
 import "server-only";
 import { cookies } from "next/headers";
+import { SESSION_COOKIE_NAME } from "./session-cookie";
 
-const COOKIE_NAME = "session";
 const FALLBACK_MAX_AGE_SECONDS = 60 * 60;
 
 // The cookie lifetime follows the JWT `exp`. This only sets the cookie's age:
@@ -19,7 +19,7 @@ function secondsUntilExpiry(token: string): number {
 }
 
 export async function setSession(token: string) {
-  (await cookies()).set(COOKIE_NAME, token, {
+  (await cookies()).set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: "lax",
     // Local HTTP only in this project. Add `secure: true` if HTTPS is ever used.
@@ -29,9 +29,9 @@ export async function setSession(token: string) {
 }
 
 export async function getSessionToken(): Promise<string | undefined> {
-  return (await cookies()).get(COOKIE_NAME)?.value;
+  return (await cookies()).get(SESSION_COOKIE_NAME)?.value;
 }
 
 export async function clearSession() {
-  (await cookies()).delete(COOKIE_NAME);
+  (await cookies()).delete(SESSION_COOKIE_NAME);
 }
