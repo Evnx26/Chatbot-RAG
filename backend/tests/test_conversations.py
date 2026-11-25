@@ -5,8 +5,8 @@ import pytest
 from sqlalchemy import text
 
 from app.ai import models
-from app.rag.chat import ThinkFilter
-from app.rag.graph import FALLBACK_MESSAGE
+from app.rag.conversation import ThinkFilter
+from app.rag.graph import DECLINE_MESSAGE
 
 from .test_auth_api import auth, signup
 from .test_knowledge import FAQ, upload
@@ -24,7 +24,7 @@ def ask(client, token, message, conversation_id=None):
     body = {"message": message}
     if conversation_id:
         body["conversation_id"] = conversation_id
-    res = client.post("/chat", json=body, headers=auth(token))
+    res = client.post("/conversations/messages", json=body, headers=auth(token))
     assert res.status_code == 200, res.text
     return parse_sse(res.text)
 
@@ -36,6 +36,11 @@ def answer_text(events) -> str:
 def count(owner_engine, table: str) -> int:
     with owner_engine.connect() as conn:
         return conn.execute(text(f"SELECT count(*) FROM {table}")).scalar_one()
+
+
+def unanswered_reasons(owner_engine) -> list[str]:
+    with owner_engine.connect() as conn:
+        return list(conn.execute(text("SELECT reason FROM unanswered_question ORDER BY created_at")).scalars())
 
 
 @pytest.fixture
@@ -61,20 +66,21 @@ def test_answers_from_knowledge_and_streams_tokens(client, owner_engine, token):
 def test_question_outside_knowledge_is_logged_as_unanswered(client, fake_models, token):
     calls_before = len(fake_models.calls)
     events = ask(client, token, "diskon mahasiswa kampus")
-    assert answer_text(events).strip() == FALLBACK_MESSAGE
+    assert answer_text(events).strip() == DECLINE_MESSAGE
     assert events[-1][1]["answered"] is False
     # Nothing relevant was retrieved, so no LLM call was spent on grading or answering.
     assert len(fake_models.calls) == calls_before
 
     logged = client.get("/unanswered-questions", headers=auth(token)).json()
     assert [q["question"] for q in logged] == ["diskon mahasiswa kampus"]
+    assert logged[0]["reason"] == "not_in_knowledge"
 
 
 def test_near_topic_question_is_rejected_by_the_grader(client, fake_models, token):
     """Retrieval finds related chunks, but the grader says they do not answer it."""
     fake_models.grade_verdict = "TIDAK"
     events = ask(client, token, "pengembalian barang berapa persen biaya admin")
-    assert answer_text(events).strip() == FALLBACK_MESSAGE
+    assert answer_text(events).strip() == DECLINE_MESSAGE
     assert events[-1][1]["answered"] is False
     assert len(client.get("/unanswered-questions", headers=auth(token)).json()) == 1
 
@@ -92,15 +98,15 @@ def test_follow_up_uses_conversation_history(client, fake_models, owner_engine, 
 
 def test_unknown_conversation_id_is_404(client, fake_models, token):
     res = client.post(
-        "/chat", json={"message": "halo", "conversation_id": str(uuid.uuid4())}, headers=auth(token)
+        "/conversations/messages", json={"message": "halo", "conversation_id": str(uuid.uuid4())}, headers=auth(token)
     )
     assert res.status_code == 404
 
 
-def test_chat_validates_input_and_requires_auth(client, fake_models, token):
-    assert client.post("/chat", json={"message": "halo"}).status_code == 401
-    assert client.post("/chat", json={"message": ""}, headers=auth(token)).status_code == 422
-    assert client.post("/chat", json={"message": "x" * 2001}, headers=auth(token)).status_code == 422
+def test_posting_a_message_validates_input_and_requires_auth(client, fake_models, token):
+    assert client.post("/conversations/messages", json={"message": "halo"}).status_code == 401
+    assert client.post("/conversations/messages", json={"message": ""}, headers=auth(token)).status_code == 422
+    assert client.post("/conversations/messages", json={"message": "x" * 2001}, headers=auth(token)).status_code == 422
     assert client.get("/unanswered-questions").status_code == 401
 
 
@@ -109,7 +115,8 @@ def test_model_failure_while_answering_sends_error_event(client, fake_models, ow
     events = ask(client, token, "pengembalian barang dalam 7 hari")
     assert events[-1][0] == "error"
     assert "provider exploded" not in json.dumps(events)
-    assert count(owner_engine, "unanswered_question") == 0
+    # The Admin still sees the question, marked as a provider failure (not a Knowledge gap).
+    assert unanswered_reasons(owner_engine) == ["model_error"]
     # Only the Visitor's question was stored; there is no half-finished answer.
     assert count(owner_engine, "message") == 1
 
@@ -119,7 +126,7 @@ def test_empty_answer_is_an_error_not_an_answered_reply(client, fake_models, own
     events = ask(client, token, "pengembalian barang dalam 7 hari")
     assert events[-1][0] == "error"
     assert "done" not in [name for name, _ in events]
-    assert count(owner_engine, "unanswered_question") == 0
+    assert unanswered_reasons(owner_engine) == ["model_error"]
     assert count(owner_engine, "message") == 1  # only the Visitor's question
 
 
@@ -133,14 +140,14 @@ def test_unparseable_grader_verdict_is_an_error_not_a_refusal(client, fake_model
     fake_models.grade_verdict = "Rp350.000"  # the grader answered the question instead of grading
     events = ask(client, token, "pengembalian barang dalam 7 hari")
     assert events[-1][0] == "error"
-    assert count(owner_engine, "unanswered_question") == 0
+    assert unanswered_reasons(owner_engine) == ["model_error"]
 
 
 def test_empty_grader_verdict_is_an_error_not_a_refusal(client, fake_models, owner_engine, token):
     fake_models.grade_verdict = ""
     events = ask(client, token, "pengembalian barang dalam 7 hari")
     assert events[-1][0] == "error"
-    assert count(owner_engine, "unanswered_question") == 0
+    assert unanswered_reasons(owner_engine) == ["model_error"]
 
 
 def test_embedding_failure_sends_error_event(client, fake_models, monkeypatch, token):
@@ -212,7 +219,7 @@ def test_conversations_and_unanswered_questions_are_isolated(client, fake_models
 
     # B cannot continue A's conversation, and sees none of A's unanswered questions.
     res = client.post(
-        "/chat", json={"message": "halo", "conversation_id": conversation_a}, headers=auth(token_b)
+        "/conversations/messages", json={"message": "halo", "conversation_id": conversation_a}, headers=auth(token_b)
     )
     assert res.status_code == 404
     assert client.get("/unanswered-questions", headers=auth(token_b)).json() == []

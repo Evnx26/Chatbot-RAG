@@ -1,4 +1,4 @@
-"""Chat turn orchestration: persist, run the graph, stream, persist the result.
+"""Conversation turn orchestration: persist, run the graph, stream, persist the result.
 
 DB work happens in short `business_scope`s (prepare / finish). No connection is
 held while the graph runs, because LLM calls are slow.
@@ -15,7 +15,7 @@ from sqlalchemy import select
 from app import db
 from app.ai.models import ModelError
 from app.models import Admin, Conversation, Message, UnansweredQuestion
-from app.rag.graph import chat_graph
+from app.rag.graph import conversation_graph
 from app.security import AuthContext
 
 logger = logging.getLogger(__name__)
@@ -74,7 +74,7 @@ def prepare_turn(auth: AuthContext, question: str, conversation_id: uuid.UUID | 
             Message(
                 business_id=auth.business_id,
                 conversation_id=conversation_id,
-                role="user",
+                role="visitor",
                 content=question,
             )
         )
@@ -86,7 +86,7 @@ def _finish_turn(turn: Turn, answer: str, answered: bool) -> uuid.UUID:
         message = Message(
             business_id=turn.business_id,
             conversation_id=turn.conversation_id,
-            role="assistant",
+            role="bot",
             content=answer,
         )
         session.add(message)
@@ -97,9 +97,27 @@ def _finish_turn(turn: Turn, answer: str, answered: bool) -> uuid.UUID:
                     business_id=turn.business_id,
                     conversation_id=turn.conversation_id,
                     question=turn.question,
+                    reason="not_in_knowledge",
                 )
             )
         return message.id
+
+
+def _record_model_error(turn: Turn) -> None:
+    """Keep a trace of a question that got no answer because the provider failed, so the
+    Admin still sees it. Never raises: this runs while handling another error."""
+    try:
+        with db.business_scope(turn.business_id) as session:
+            session.add(
+                UnansweredQuestion(
+                    business_id=turn.business_id,
+                    conversation_id=turn.conversation_id,
+                    question=turn.question,
+                    reason="model_error",
+                )
+            )
+    except Exception:
+        logger.exception("could not record the failed turn")
 
 
 def _sse(event: str, data: dict) -> str:
@@ -155,7 +173,7 @@ def stream_turn(turn: Turn) -> Iterator[str]:
     think_filter = ThinkFilter()
     final: dict = {}
     try:
-        for mode, payload in chat_graph.stream(state, stream_mode=["messages", "values"]):
+        for mode, payload in conversation_graph.stream(state, stream_mode=["messages", "values"]):
             if mode == "messages":
                 chunk, metadata = payload
                 if metadata.get("langgraph_node") == "answer" and chunk.content:
@@ -169,11 +187,12 @@ def stream_turn(turn: Turn) -> Iterator[str]:
             yield _sse("token", {"text": tail})
         answered = bool(final.get("answerable"))
         if not answered:
-            # The fallback is static text produced without an LLM stream, so send it whole.
+            # The decline message is static text produced without an LLM stream, so send it whole.
             yield _sse("token", {"text": final["answer"]})
         message_id = _finish_turn(turn, final["answer"], answered)
     except ModelError as exc:
-        logger.warning("Chat turn failed at the model provider: %s", exc)
+        logger.warning("Conversation turn failed at the model provider: %s", exc)
+        _record_model_error(turn)
         yield _sse("error", {"detail": "Layanan AI sedang bermasalah, coba lagi sebentar lagi"})
         return
     except Exception:

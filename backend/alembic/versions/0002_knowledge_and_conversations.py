@@ -10,13 +10,17 @@ from alembic import op
 from pgvector.sqlalchemy import Vector
 from sqlalchemy.dialects import postgresql
 
-from app.config import EMBEDDING_DIM
 from app.rls import enable_business_rls
 
 revision = "0002"
 down_revision = "0001"
 branch_labels = None
 depends_on = None
+
+# Written out on purpose: a migration must not change when app.config.EMBEDDING_DIM does.
+# Changing the embedding model means a NEW migration (ADR 0004). tests/test_schema.py
+# fails if this column and EMBEDDING_DIM ever drift apart.
+EMBEDDING_COLUMN_DIM = 4096
 
 
 def _id() -> sa.Column:
@@ -66,7 +70,7 @@ def upgrade() -> None:
         sa.Column("knowledge_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("position", sa.Integer, nullable=False),
         sa.Column("content", sa.Text, nullable=False),
-        sa.Column("embedding", Vector(EMBEDDING_DIM), nullable=False),
+        sa.Column("embedding", Vector(EMBEDDING_COLUMN_DIM), nullable=False),
         sa.ForeignKeyConstraint(
             ["knowledge_id", "business_id"],
             ["knowledge.id", "knowledge.business_id"],
@@ -97,7 +101,7 @@ def upgrade() -> None:
         sa.Column("role", sa.Text, nullable=False),
         sa.Column("content", sa.Text, nullable=False),
         _created_at(),
-        sa.CheckConstraint("role IN ('user', 'assistant')", name="ck_message_role"),
+        sa.CheckConstraint("role IN ('visitor', 'bot')", name="ck_message_role"),
         sa.ForeignKeyConstraint(
             ["conversation_id", "business_id"],
             ["conversation.id", "conversation.business_id"],
@@ -113,7 +117,11 @@ def upgrade() -> None:
         _business_id(),
         sa.Column("conversation_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("question", sa.Text, nullable=False),
+        # Why it was logged. not_in_knowledge: the bot declined for lack of Knowledge.
+        # model_error: the provider failed, so the Visitor got no answer at all.
+        sa.Column("reason", sa.Text, nullable=False, server_default="not_in_knowledge"),
         _created_at(),
+        sa.CheckConstraint("reason IN ('not_in_knowledge', 'model_error')", name="ck_unanswered_question_reason"),
         sa.ForeignKeyConstraint(
             ["conversation_id", "business_id"],
             ["conversation.id", "conversation.business_id"],

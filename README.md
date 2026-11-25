@@ -46,7 +46,7 @@ Dimensi output model embedding harus sama dengan `EMBEDDING_DIM` di `backend/app
 
 ## Evaluasi RAG
 
-Dengan stack berjalan dan key terisi, eval mengunggah FAQ Toko Demo lalu menanyakan 31 pertanyaan (21 bisa dijawab, 10 jebakan satu topik yang tidak ada di FAQ) lewat `POST /chat`:
+Dengan stack berjalan dan key terisi, eval mengunggah FAQ Toko Demo lalu menanyakan 31 pertanyaan (21 bisa dijawab, 10 jebakan satu topik yang tidak ada di FAQ) lewat `POST /conversations/messages`:
 
 ```powershell
 cd backend

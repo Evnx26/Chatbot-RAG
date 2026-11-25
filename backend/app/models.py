@@ -142,6 +142,8 @@ class UnansweredQuestion(Base):
     )
     conversation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     question: Mapped[str] = mapped_column(Text, nullable=False)
+    # "not_in_knowledge" (the bot declined) or "model_error" (the provider failed).
+    reason: Mapped[str] = mapped_column(Text, nullable=False, server_default="not_in_knowledge")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

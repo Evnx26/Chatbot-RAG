@@ -53,7 +53,7 @@ class KnowledgeOut(BaseModel):
     created_at: datetime
 
 
-class ChatRequest(BaseModel):
+class MessageRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     conversation_id: uuid.UUID | None = None
 
@@ -64,4 +64,5 @@ class UnansweredQuestionOut(BaseModel):
     id: uuid.UUID
     conversation_id: uuid.UUID
     question: str
+    reason: str
     created_at: datetime

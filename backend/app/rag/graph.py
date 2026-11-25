@@ -1,4 +1,4 @@
-"""The chatbot's LangGraph: condense -> retrieve -> grade -> answer | fallback.
+"""The chatbot's LangGraph: condense -> retrieve -> grade -> answer | decline.
 
 The graph holds no DB session. Nodes that need data open their own short
 `business_scope`, so no connection is held while the LLM generates.
@@ -23,7 +23,7 @@ TOP_K = 4
 # rejects near-topic traps. Depends on EMBEDDING_MODEL: recalibrate after changing it.
 MAX_DISTANCE = 0.92
 
-FALLBACK_MESSAGE = (
+DECLINE_MESSAGE = (
     "Maaf kak, saya belum punya informasi tentang hal itu. "
     "Mau saya hubungkan dengan admin supaya bisa dibantu langsung?"
 )
@@ -70,7 +70,7 @@ def strip_think(text: str) -> str:
     return text.split("</think>")[-1].strip()
 
 
-class ChatState(TypedDict, total=False):
+class ConversationState(TypedDict, total=False):
     business_id: uuid.UUID
     question: str
     history: list[tuple[str, str]]  # (role, content), oldest first
@@ -81,7 +81,7 @@ class ChatState(TypedDict, total=False):
 
 
 def _format_history(history: list[tuple[str, str]]) -> str:
-    return "\n".join(f"{'Pelanggan' if role == 'user' else 'Asisten'}: {text}" for role, text in history)
+    return "\n".join(f"{'Pelanggan' if role == 'visitor' else 'Asisten'}: {text}" for role, text in history)
 
 
 def _format_context(chunks: list[RetrievedChunk]) -> str:
@@ -90,14 +90,14 @@ def _format_context(chunks: list[RetrievedChunk]) -> str:
 
 def _parse_verdict(text: str) -> bool:
     """True for YA, False for TIDAK. Anything else is a model failure, not a refusal:
-    silently treating it as "no" would hide a broken grader behind polite fallbacks."""
+    silently treating it as "no" would hide a broken grader behind polite refusals."""
     match = re.search(r"\b(YA|TIDAK)\b", text.upper())
     if match is None:
         raise models.ModelError(f"The grader returned an unusable verdict: {text[:60]!r}")
     return match.group(1) == "YA"
 
 
-def condense(state: ChatState) -> ChatState:
+def condense(state: ConversationState) -> ConversationState:
     if not state["history"]:
         return {"standalone_question": state["question"]}
     messages = [
@@ -108,14 +108,14 @@ def condense(state: ChatState) -> ChatState:
     return {"standalone_question": rewritten or state["question"]}
 
 
-def retrieve(state: ChatState) -> ChatState:
+def retrieve(state: ConversationState) -> ConversationState:
     query_vector = models.embed_query(state["standalone_question"])
     with db.business_scope(state["business_id"]) as session:
         chunks = retrieve_chunks(session, state["business_id"], query_vector, k=TOP_K)
     return {"chunks": chunks}
 
 
-def grade(state: ChatState) -> ChatState:
+def grade(state: ConversationState) -> ConversationState:
     chunks = [c for c in state["chunks"] if c.distance <= MAX_DISTANCE]
     if not chunks:
         return {"chunks": [], "answerable": False}
@@ -130,7 +130,7 @@ def grade(state: ChatState) -> ChatState:
     return {"chunks": chunks, "answerable": _parse_verdict(strip_think(models.chat_invoke(messages)))}
 
 
-def answer(state: ChatState) -> ChatState:
+def answer(state: ConversationState) -> ConversationState:
     messages = [SystemMessage(ANSWER_PROMPT)]
     if state["history"]:
         messages.append(HumanMessage(f"Riwayat percakapan:\n{_format_history(state['history'])}"))
@@ -144,28 +144,28 @@ def answer(state: ChatState) -> ChatState:
     return {"answer": text}
 
 
-def fallback(state: ChatState) -> ChatState:
-    return {"answer": FALLBACK_MESSAGE}
+def decline(state: ConversationState) -> ConversationState:
+    return {"answer": DECLINE_MESSAGE}
 
 
-def _route_after_grade(state: ChatState) -> Literal["answer", "fallback"]:
-    return "answer" if state["answerable"] else "fallback"
+def _route_after_grade(state: ConversationState) -> Literal["answer", "decline"]:
+    return "answer" if state["answerable"] else "decline"
 
 
 def build_graph():
-    graph = StateGraph(ChatState)
+    graph = StateGraph(ConversationState)
     graph.add_node("condense", condense)
     graph.add_node("retrieve", retrieve)
     graph.add_node("grade", grade)
     graph.add_node("answer", answer)
-    graph.add_node("fallback", fallback)
+    graph.add_node("decline", decline)
     graph.add_edge(START, "condense")
     graph.add_edge("condense", "retrieve")
     graph.add_edge("retrieve", "grade")
     graph.add_conditional_edges("grade", _route_after_grade)
     graph.add_edge("answer", END)
-    graph.add_edge("fallback", END)
+    graph.add_edge("decline", END)
     return graph.compile()
 
 
-chat_graph = build_graph()
+conversation_graph = build_graph()

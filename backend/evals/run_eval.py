@@ -4,7 +4,7 @@
     uv run python evals/run_eval.py --write         # also writes docs/eval-results.md
 
 It logs in as the demo Admin, replaces the Toko Demo FAQ Knowledge, asks every question
-in toko_demo_questions.json through POST /chat, and reports two metrics TOGETHER:
+in toko_demo_questions.json through POST /conversations/messages, and reports two metrics TOGETHER:
 
 - accuracy on answerable questions (keyword alternatives, so paraphrases still pass)
 - refusal rate on trap questions (near-topic questions the FAQ does NOT answer)
@@ -77,7 +77,7 @@ def replace_faq(client: httpx.Client, headers: dict) -> int:
 def ask(client: httpx.Client, headers: dict, question: str) -> dict:
     started = time.time()
     first_token = None
-    with client.stream("POST", "/chat", json={"message": question}, headers=headers) as res:
+    with client.stream("POST", "/conversations/messages", json={"message": question}, headers=headers) as res:
         res.raise_for_status()
         events = []
         for event in parse_sse(res.iter_lines()):

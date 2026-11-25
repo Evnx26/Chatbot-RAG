@@ -5,16 +5,16 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 
 from app.deps import get_auth_context
-from app.rag.chat import ConversationNotFound, Unauthorized, prepare_turn, stream_turn
-from app.schemas import ChatRequest
+from app.rag.conversation import ConversationNotFound, Unauthorized, prepare_turn, stream_turn
+from app.schemas import MessageRequest
 from app.security import AuthContext
 
-router = APIRouter(tags=["chat"])
+router = APIRouter(tags=["conversations"])
 
 
-@router.post("/chat")
-def chat(
-    body: ChatRequest, auth: Annotated[AuthContext, Depends(get_auth_context)]
+@router.post("/conversations/messages")
+def post_message(
+    body: MessageRequest, auth: Annotated[AuthContext, Depends(get_auth_context)]
 ) -> StreamingResponse:
     """Stream one chatbot answer as Server-Sent Events (meta, token..., done | error).
 
