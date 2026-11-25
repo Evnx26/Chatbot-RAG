@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     nvidia_api_key: str | None = None
     llm_model: str | None = None
     embedding_model: str | None = None
+    # Directory for the optional embedding cache (dev/eval). Unset = no caching.
+    embedding_cache_dir: str | None = None
 
     seed_super_admin_email: str | None = None
     seed_super_admin_password: str | None = None

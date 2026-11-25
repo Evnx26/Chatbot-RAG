@@ -1,0 +1,57 @@
+"""Scoring helpers shared by run_eval.py and tests/test_eval_dataset.py.
+
+Kept free of network and database access so the dataset can be validated offline.
+"""
+
+import re
+
+# An answered reply that is really a refusal ("maaf, saya tidak tahu"): the graph let it
+# through as answered=True, so it would never be logged as an Unanswered Question.
+_REFUSAL_PATTERNS = [
+    "maaf",
+    "tidak tahu",
+    "belum punya informasi",
+    "tidak memiliki informasi",
+    "tidak ada informasi",
+    "tidak tercantum",
+    "tidak disebutkan",
+    "tidak dijelaskan",
+    "i don't know",
+    "i do not know",
+    "no information",
+    "not mentioned",
+]
+
+
+def normalise(text: str) -> str:
+    """Lowercase, unify dashes and whitespace so '2–4', '2-4' and '2 - 4' compare alike."""
+    unified = text.lower().replace("–", "-").replace("—", "-").replace(" ", " ")
+    return re.sub(r"\s+", " ", unified).strip()
+
+
+def is_correct(answer: str, expect: list[list[str]]) -> bool:
+    """AND over groups, OR within a group, so paraphrases and Indonesian/English both pass."""
+    haystack = normalise(answer)
+    return all(any(normalise(alternative) in haystack for alternative in group) for group in expect)
+
+
+def contains_phrase(text: str, phrase: str) -> bool:
+    """Whole-word match: 'member' must not match inside Indonesian 'memberikan'."""
+    pattern = r"(?<!\w)" + re.escape(normalise(phrase)) + r"(?!\w)"
+    return re.search(pattern, normalise(text)) is not None
+
+
+def looks_like_refusal(answer: str) -> bool:
+    haystack = normalise(answer)
+    return any(pattern in haystack for pattern in _REFUSAL_PATTERNS)
+
+
+def evidence_found(chunk_texts: list[str], gold: list[str]) -> bool:
+    """True when EVERY gold phrase occurs in the retrieved chunks.
+
+    Gold is an evidence phrase, not a chunk id, so the label survives re-chunking.
+    A phrase cut across two chunks counts as missed: that is the signal bad chunking
+    should produce.
+    """
+    haystack = normalise(" ".join(chunk_texts))
+    return all(normalise(phrase) in haystack for phrase in gold)

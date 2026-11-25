@@ -46,27 +46,21 @@ Dimensi output model embedding harus sama dengan `EMBEDDING_DIM` di `backend/app
 
 ## Evaluasi RAG
 
-Dengan stack berjalan dan key terisi, eval mengunggah FAQ Toko Demo lalu menanyakan 31 pertanyaan (21 bisa dijawab, 10 jebakan satu topik yang tidak ada di FAQ) lewat `POST /conversations/messages`:
+Dengan stack berjalan dan key terisi, eval membuat Business baru di setiap run (dihapus sesudahnya, jadi data Toko Demo dan run sebelumnya tidak ikut terhitung), mengunggah 5 berkas Knowledge dari `backend/evals/knowledge/` (FAQ Toko Demo plus 4 berkas pengecoh, sekitar 6× `TOP_K` chunk), lalu menanyakan 56 pertanyaan lewat `POST /conversations/messages`:
 
 ```powershell
 cd backend
-uv run python evals/run_eval.py --write      # hasil ke docs/eval-results.md
-uv run python evals/calibrate_distance.py    # membantu memilih MAX_DISTANCE di app/rag/graph.py
+uv run python evals/run_eval.py --label <nama-langkah> --write     # split dev, untuk menyetel
+uv run python evals/run_eval.py --split holdout --label akhir --write   # hold-out: jalankan SEKALI, di akhir
 ```
 
-Dua metrik dilaporkan bersamaan: akurasi pada pertanyaan yang bisa dijawab, dan tingkat penolakan pada pertanyaan jebakan. Bot yang selalu menjawab "tidak tahu" lolos jebakan tapi gagal akurasi.
+Dataset (`backend/evals/toko_demo_questions.json`) terbagi dalam kategori: faktual, informal/typo, inferensi, negasi, multi-fakta, bahasa Inggris, percakapan multi-giliran, dan tiga jenis jebakan (biasa, "hampir bisa disimpulkan", Inggris). Sekitar sepertiganya hold-out. Test offline (`tests/test_eval_dataset.py`) memastikan bukti tiap pertanyaan ada di Knowledge dan setiap jebakan benar-benar tidak terjawab oleh Knowledge.
 
-Hasil terakhir (chat `nvidia/nemotron-3-ultra-550b-a55b`, embedding `nvidia/nemotron-3.5-embed-8b`; rincian per pertanyaan di [docs/eval-results.md](docs/eval-results.md)):
+Beberapa metrik dilaporkan bersamaan karena masing-masing bisa "dicurangi" sendirian: akurasi pada pertanyaan yang bisa dijawab, pertanyaan sah yang ditolak, jebakan yang ditolak dan tercatat, error model, jawaban yang sebenarnya penolakan, dan recall@k (apakah chunk berisi bukti sampai ke grader). Bot yang selalu menjawab "tidak tahu" lolos jebakan tapi gagal akurasi.
 
-| Metrik | Hasil |
-|---|---|
-| Akurasi pada pertanyaan yang bisa dijawab | 95% (20/21) |
-| Pertanyaan yang bisa dijawab tapi ditolak | 5% (1/21) |
-| Pertanyaan jebakan yang ditolak (tidak mengarang) | 100% (10/10) |
-| Jebakan yang tercatat sebagai Unanswered Question | 100% (10/10) |
-| Median waktu sampai token pertama | 4,6 detik |
+Skor setiap langkah perbaikan ada di [docs/eval-history.md](docs/eval-history.md), dan rincian run terakhir per pertanyaan di [docs/eval-results.md](docs/eval-results.md). Selisih satu pertanyaan antar run masih termasuk noise (model dijalankan dengan temperatur 0,2), jadi tiap baseline dijalankan dua kali. Waktu sampai token pertama sangat bergantung pada beban API free tier: pada Knowledge yang sama median-nya pernah 4,5 dan 16,3 detik.
 
-Satu-satunya yang gagal, "COD bisa ke luar Jawa?", jawabannya perlu inferensi dari "COD hanya Jabodetabek". Waktu token pertama sebagian besar adalah embedding query ditambah satu panggilan grader; token berikutnya mengalir bertahap.
+Embedding bisa disimpan di disk selama pengembangan (`EMBEDDING_CACHE_DIR`, sudah diatur di `docker-compose.yml` ke `.cache/embeddings`) agar run berulang tidak menghabiskan rate limit.
 
 ## Test backend
 

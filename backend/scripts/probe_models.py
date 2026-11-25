@@ -3,20 +3,28 @@
     uv run python scripts/probe_models.py                       # list what your key can use
     uv run python scripts/probe_models.py --embedding a,b --chat x,y
 
-Embedding probe: real output size (must fit EMBEDDING_DIM in app/config.py) and a small
+Embedding probe: real output size (must equal EMBEDDING_DIM in app/config.py) and a small
 informal-Indonesian retrieval check. Chat probe: reasoning-token leakage, tool calling
 (Phase 2 needs it), and latency. Reads NVIDIA_API_KEY from ../.env or the environment.
+
+Exception to the single-entry rule: this is a dev tool that deliberately talks to the provider
+SDK directly. Everything under app/ must go through app/ai/models.py instead (see CLAUDE.md).
 """
 
 import argparse
 import json
 import math
 import os
+import sys
 import time
 import urllib.request
 from pathlib import Path
 
 from dotenv import dotenv_values
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.config import EMBEDDING_DIM  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 env = {**dotenv_values(ROOT / ".env"), **os.environ}
@@ -73,8 +81,8 @@ def probe_embedding(model: str) -> None:
     print(f"  retrieval top-1 : {hits}/{len(QUERIES)}")
     print(f"  best cosine sim : min {min(best):.2f}, max {max(best):.2f}  (informs MAX_DISTANCE)")
     print(f"  time            : {time.time() - started:.1f}s")
-    if dimension > 2000:
-        print("  NOTE: >2000 dims exceeds the pgvector HNSW limit; use a smaller `dimensions` or halfvec.")
+    if dimension != EMBEDDING_DIM:
+        print(f"  NOTE: EMBEDDING_DIM in app/config.py is {EMBEDDING_DIM}; using this model needs a new migration (ADR 0004).")
 
 
 def probe_chat(model: str) -> None:

@@ -17,7 +17,7 @@ export function UploadForm() {
         </label>
         <p className="mt-0.5 text-xs text-foreground/60">
           PDF, DOCX, TXT, atau MD berisi FAQ, ongkir, retur, panduan ukuran, dan sejenisnya.
-          Maksimal 5 MB.
+          Maksimal 5 MB. PDF hasil scan (berupa gambar) belum didukung.
         </p>
         <input
           id="file"

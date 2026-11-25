@@ -5,17 +5,19 @@ a provider SDK directly. The provider can be swapped here without touching the
 graph, and tests monkeypatch these functions so they never call the network.
 """
 
+import array
+import hashlib
 import time
 from collections.abc import Callable, Iterator
 from functools import lru_cache
+from pathlib import Path
 from typing import TypeVar
 
 from langchain_core.embeddings import Embeddings
-from langchain_core.runnables import Runnable
 from langchain_core.messages import BaseMessage
+from langchain_core.runnables import Runnable
 
 from app.config import EMBEDDING_DIM, get_settings, require
-
 
 T = TypeVar("T")
 
@@ -83,22 +85,73 @@ def _check_dimension(vectors: list[list[float]]) -> list[list[float]]:
     return vectors
 
 
+# --- optional on-disk embedding cache (dev/eval only; off unless EMBEDDING_CACHE_DIR is set) ---
+#
+# Repeated eval runs embed the same few hundred texts every time, which burns the free-tier
+# rate limit and slows every step down. The key includes the model id AND whether the text
+# was embedded as a passage or a query: asymmetric models give different vectors for the
+# two, and serving a passage vector for a query silently degrades retrieval.
+
+
+def _cache_file(kind: str, text: str) -> Path | None:
+    settings = get_settings()
+    if not settings.embedding_cache_dir:
+        return None
+    key = f"{settings.embedding_model or ''}\x00{kind}\x00{text}".encode()
+    return Path(settings.embedding_cache_dir) / f"{hashlib.sha256(key).hexdigest()}.f32"
+
+
+def _cache_read(path: Path | None) -> list[float] | None:
+    if path is None or not path.is_file():
+        return None
+    data = path.read_bytes()
+    if len(data) != EMBEDDING_DIM * 4:  # corrupt or from another dimension: ignore it
+        return None
+    values = array.array("f")
+    values.frombytes(data)
+    return values.tolist()
+
+
+def _cache_write(path: Path | None, vector: list[float]) -> None:
+    if path is None:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_bytes(array.array("f", vector).tobytes())
+    temporary.replace(path)  # atomic: a concurrent reader never sees half a vector
+
+
 def embed_documents(texts: list[str]) -> list[list[float]]:
-    try:
-        return _check_dimension(_call_with_retry(lambda: get_embeddings().embed_documents(texts)))
-    except ModelError:
-        raise
-    except Exception as exc:  # provider/network errors
-        raise ModelError(f"Embedding request failed: {exc}") from exc
+    results = [_cache_read(_cache_file("passage", text)) for text in texts]
+    missing = [index for index, vector in enumerate(results) if vector is None]
+    if missing:
+        try:
+            fresh = _check_dimension(
+                _call_with_retry(lambda: get_embeddings().embed_documents([texts[i] for i in missing]))
+            )
+        except ModelError:
+            raise
+        except Exception as exc:  # provider/network errors
+            raise ModelError(f"Embedding request failed: {exc}") from exc
+        for index, vector in zip(missing, fresh, strict=True):
+            results[index] = vector
+            _cache_write(_cache_file("passage", texts[index]), vector)
+    return results
 
 
 def embed_query(text: str) -> list[float]:
+    path = _cache_file("query", text)
+    cached = _cache_read(path)
+    if cached is not None:
+        return cached
     try:
-        return _check_dimension([_call_with_retry(lambda: get_embeddings().embed_query(text))])[0]
+        vector = _check_dimension([_call_with_retry(lambda: get_embeddings().embed_query(text))])[0]
     except ModelError:
         raise
     except Exception as exc:
         raise ModelError(f"Embedding request failed: {exc}") from exc
+    _cache_write(path, vector)
+    return vector
 
 
 def chat_invoke(messages: list[BaseMessage]) -> str:

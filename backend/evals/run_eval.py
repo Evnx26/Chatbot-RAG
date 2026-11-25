@@ -1,45 +1,65 @@
 """End-to-end RAG eval against a running stack. Run from backend/:
 
-    uv run python evals/run_eval.py                 # needs docker compose up + a real NVIDIA key
-    uv run python evals/run_eval.py --write         # also writes docs/eval-results.md
+    uv run python evals/run_eval.py --label baseline-1 --write
+    uv run python evals/run_eval.py --split holdout --label final --write   # run ONCE, at the end
 
-It logs in as the demo Admin, replaces the Toko Demo FAQ Knowledge, asks every question
-in toko_demo_questions.json through POST /conversations/messages, and reports two metrics TOGETHER:
+What it does, every run:
+  1. signs up a brand-new Business (random email), so earlier runs and the demo shop can
+     never contaminate the numbers; the Business is deleted afterwards (--keep to inspect it)
+  2. uploads every file in evals/knowledge/ (the FAQ plus decoy files, several times TOP_K)
+  3. asks each question through POST /conversations/messages, threading multi-turn dialogues
+  4. recomputes retrieval in-process with the graph's own condense + retrieve nodes, to measure
+     recall@k (does a chunk holding the evidence reach the grader?) and distances
 
-- accuracy on answerable questions (keyword alternatives, so paraphrases still pass)
-- refusal rate on trap questions (near-topic questions the FAQ does NOT answer)
-
-Reporting both matters: a bot that always says "I don't know" would score 100% on traps
-but 0% on accuracy. Accuracy, false refusals, and trap refusals must all look good.
+Reported together, because each alone can be gamed: accuracy on answerable questions, refusals
+of answerable questions, trap refusals, errors, and answers that are really refusals.
+Dev questions are for tuning; hold-out questions are run once at the end.
 """
 
 import argparse
 import json
 import os
-import re
+import secrets
 import statistics
 import sys
 import time
-from datetime import date
+import uuid
+from datetime import datetime
 from pathlib import Path
 
 import httpx
 from dotenv import dotenv_values
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[1]
-FAQ_FILENAME = "toko_demo_faq.md"
+BACKEND = HERE.parent
+ROOT = BACKEND.parent
+sys.path.insert(0, str(BACKEND))
+sys.path.insert(0, str(HERE))
+
+from scoring import evidence_found, is_correct, looks_like_refusal  # noqa: E402
+
 env = {**dotenv_values(ROOT / ".env"), **os.environ}
 
 
-def normalise(text: str) -> str:
-    """Lowercase, unify dashes and whitespace so '2–4' and '2 - 4' compare alike."""
-    return re.sub(r"\s+", " ", text.lower().replace("–", "-").replace("—", "-")).strip()
+def configure_in_process_app() -> None:
+    """Point the app modules (used for the in-process retrieval) at the local stack."""
+    host = f"localhost:{env.get('DB_HOST_PORT', '5433')}"
+    os.environ.setdefault(
+        "DATABASE_URL", f"postgresql+psycopg://app_user:{env['APP_DB_PASSWORD']}@{host}/{env['POSTGRES_DB']}"
+    )
+    for key in ("NVIDIA_API_KEY", "LLM_MODEL", "EMBEDDING_MODEL"):
+        os.environ.setdefault(key, env.get(key) or "")
+    os.environ.setdefault("EMBEDDING_CACHE_DIR", str(ROOT / ".cache" / "embeddings"))
 
 
-def is_correct(answer: str, expect: list[list[str]]) -> bool:
-    haystack = normalise(answer)
-    return all(any(normalise(alt) in haystack for alt in group) for group in expect)
+def owner_engine():
+    from sqlalchemy import create_engine
+
+    host = f"localhost:{env.get('DB_HOST_PORT', '5433')}"
+    return create_engine(f"postgresql+psycopg://{env['POSTGRES_USER']}:{env['POSTGRES_PASSWORD']}@{host}/{env['POSTGRES_DB']}")
+
+
+# --- talking to the API ---
 
 
 def parse_sse(lines) -> list[tuple[str, dict]]:
@@ -52,117 +72,301 @@ def parse_sse(lines) -> list[tuple[str, dict]]:
     return events
 
 
-def login(client: httpx.Client) -> dict:
+def signup_fresh_business(client: httpx.Client) -> tuple[dict, str]:
+    stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     res = client.post(
-        "/auth/login",
-        json={"email": env["SEED_DEMO_ADMIN_EMAIL"], "password": env["SEED_DEMO_ADMIN_PASSWORD"]},
+        "/auth/signup",
+        json={
+            "business_name": f"Eval {stamp}",
+            "full_name": "Eval Runner",
+            # example.com: the email validator rejects reserved TLDs such as .test
+            "email": f"eval-{uuid.uuid4().hex[:10]}@example.com",
+            "password": secrets.token_urlsafe(18),
+        },
     )
     res.raise_for_status()
-    return {"Authorization": f"Bearer {res.json()['access_token']}"}
+    headers = {"Authorization": f"Bearer {res.json()['access_token']}"}
+    business_id = client.get("/auth/me", headers=headers).json()["business"]["id"]
+    return headers, business_id
 
 
-def replace_faq(client: httpx.Client, headers: dict) -> int:
-    for item in client.get("/knowledge", headers=headers).json():
-        if item["filename"] == FAQ_FILENAME:
-            client.delete(f"/knowledge/{item['id']}", headers=headers).raise_for_status()
-    res = client.post(
-        "/knowledge",
-        files={"file": (FAQ_FILENAME, (HERE / FAQ_FILENAME).read_bytes(), "text/markdown")},
-        headers=headers,
-    )
-    res.raise_for_status()
-    return res.json()["chunk_count"]
+def upload_knowledge(client: httpx.Client, headers: dict) -> int:
+    chunks = 0
+    for path in sorted((HERE / "knowledge").glob("*.md")):
+        res = client.post(
+            "/knowledge", files={"file": (path.name, path.read_bytes(), "text/markdown")}, headers=headers
+        )
+        res.raise_for_status()
+        chunks += res.json()["chunk_count"]
+    return chunks
 
 
-def ask(client: httpx.Client, headers: dict, question: str) -> dict:
+def send_message(client: httpx.Client, headers: dict, message: str, conversation_id: str | None) -> dict:
     started = time.time()
     first_token = None
-    with client.stream("POST", "/conversations/messages", json={"message": question}, headers=headers) as res:
-        res.raise_for_status()
-        events = []
-        for event in parse_sse(res.iter_lines()):
-            if event[0] == "token" and first_token is None:
-                first_token = time.time() - started
-            events.append(event)
-    names = [n for n, _ in events]
-    if "error" in names:
-        raise RuntimeError(f"chat returned an error event: {events[-1][1]}")
-    return {
-        "answer": "".join(d["text"] for n, d in events if n == "token").strip(),
-        "answered": events[-1][1]["answered"],
-        "first_token_s": first_token or 0.0,
-        "total_s": time.time() - started,
+    body = {"message": message}
+    if conversation_id:
+        body["conversation_id"] = conversation_id
+    result = {"answer": "", "answered": None, "error": None, "conversation_id": conversation_id, "first_token_s": 0.0}
+    try:
+        with client.stream("POST", "/conversations/messages", json=body, headers=headers) as res:
+            res.raise_for_status()
+            events = []
+            for event in parse_sse(res.iter_lines()):
+                if event[0] == "token" and first_token is None:
+                    first_token = time.time() - started
+                events.append(event)
+    except httpx.HTTPError as exc:
+        result["error"] = f"http: {exc}"
+        result["total_s"] = time.time() - started
+        return result
+    for name, data in events:
+        if name == "meta":
+            result["conversation_id"] = data["conversation_id"]
+        elif name == "error":
+            result["error"] = data.get("detail", "error")
+    result["answer"] = "".join(d["text"] for n, d in events if n == "token").strip()
+    done = [d for n, d in events if n == "done"]
+    result["answered"] = done[0]["answered"] if done else None
+    result["first_token_s"] = first_token or 0.0
+    result["total_s"] = time.time() - started
+    return result
+
+
+# --- in-process retrieval metrics ---
+
+
+def measure_retrieval(business_id: str, turns: list[str], bot_answers: list[str], gold: list[str] | None) -> dict:
+    """Run the graph's own condense + retrieve for the final turn, with the real history."""
+    from app.rag.graph import MAX_DISTANCE, condense, retrieve
+
+    history: list[tuple[str, str]] = []
+    for visitor_turn, bot_answer in zip(turns[:-1], bot_answers, strict=False):
+        history += [("visitor", visitor_turn), ("bot", bot_answer)]
+    state = {"business_id": uuid.UUID(business_id), "question": turns[-1], "history": history}
+    state.update(condense(state))
+    chunks = retrieve(state)["chunks"]
+    texts = [c.content for c in chunks]
+    measured = {
+        "standalone": state["standalone_question"],
+        "top1_distance": chunks[0].distance if chunks else None,
     }
+    if gold:
+        measured["recall"] = evidence_found(texts, gold)
+        measured["recall_after_filter"] = evidence_found([c.content for c in chunks if c.distance <= MAX_DISTANCE], gold)
+    return measured
+
+
+# --- reporting ---
+
+
+def pct(part: int, whole: int) -> str:
+    return f"{part / whole:.0%}" if whole else "-"
+
+
+def question_ok(row: dict) -> bool:
+    if row["error"]:
+        return False
+    if row["kind"] == "answerable":
+        return bool(row["answered"]) and row["correct"]
+    return row["answered"] is False
+
+
+def summarise(rows: list[dict], logged: dict[str, set[str]]) -> dict:
+    answerable = [r for r in rows if r["kind"] == "answerable"]
+    traps = [r for r in rows if r["kind"] == "trap"]
+    ok_ans = [r for r in answerable if question_ok(r)]
+    with_gold = [r for r in answerable if "recall" in r]
+    trap_declined = [r for r in traps if r["answered"] is False and not r["error"]]
+    trap_logged = [r for r in trap_declined if r["turns"][-1] in logged.get("not_in_knowledge", set())]
+    ttfts = [r["first_token_s"] for r in rows if r["first_token_s"]]
+    totals = [r["total_s"] for r in rows]
+    top1_ans = [r["top1_distance"] for r in answerable if r.get("top1_distance") is not None]
+    top1_trap = [r["top1_distance"] for r in traps if r.get("top1_distance") is not None]
+    return {
+        "n_answerable": len(answerable),
+        "n_trap": len(traps),
+        "accuracy": (len(ok_ans), len(answerable)),
+        "false_refusal": (sum(1 for r in answerable if r["answered"] is False and not r["error"]), len(answerable)),
+        "wrong_answer": (sum(1 for r in answerable if r["answered"] and not r["correct"]), len(answerable)),
+        "refusal_text": (sum(1 for r in rows if r["answered"] and looks_like_refusal(r["answer"])), len(rows)),
+        "trap_refused": (len(trap_declined), len(traps)),
+        "trap_logged": (len(trap_logged), len(traps)),
+        "errors": (sum(1 for r in rows if r["error"]), len(rows)),
+        "recall": (sum(1 for r in with_gold if r["recall"]), len(with_gold)),
+        "recall_after_filter": (sum(1 for r in with_gold if r["recall_after_filter"]), len(with_gold)),
+        "ttft_median": statistics.median(ttfts) if ttfts else 0.0,
+        "total_p90": sorted(totals)[int(0.9 * (len(totals) - 1))] if totals else 0.0,
+        "top1_answerable": (min(top1_ans), max(top1_ans)) if top1_ans else None,
+        "top1_trap": (min(top1_trap), max(top1_trap)) if top1_trap else None,
+    }
+
+
+def by_category(rows: list[dict]) -> list[tuple[str, int, int]]:
+    categories = {}
+    for row in rows:
+        total, ok = categories.get(row["category"], (0, 0))
+        categories[row["category"]] = (total + 1, ok + question_ok(row))
+    return [(name, ok, total) for name, (total, ok) in categories.items()]
+
+
+def write_reports(args, rows, summary, chunks, models_used) -> None:
+    today = datetime.now().strftime("%Y-%m-%d")
+    s = summary
+    ratio = lambda key: f"{pct(*s[key])} ({s[key][0]}/{s[key][1]})"  # noqa: E731
+    top1 = lambda key: f"{s[key][0]:.2f} sampai {s[key][1]:.2f}" if s[key] else "-"  # noqa: E731
+    lines = [
+        "# Hasil eval",
+        "",
+        f"Dijalankan {today}, label `{args.label}`, split `{args.split}`. Model chat `{models_used[0]}`, "
+        f"embedding `{models_used[1]}`. Business eval dibuat baru untuk run ini"
+        f"{' dan dibiarkan (--keep)' if args.keep else ' dan dihapus sesudahnya'}. "
+        f"Knowledge: 5 berkas, {chunks} chunk. Dataset: `backend/evals/toko_demo_questions.json`.",
+        "",
+        "## Ringkasan",
+        "",
+        "| Metrik | Hasil |",
+        "|---|---|",
+        f"| Akurasi pertanyaan yang bisa dijawab | {ratio('accuracy')} |",
+        f"| Pertanyaan yang bisa dijawab tapi ditolak | {ratio('false_refusal')} |",
+        f"| Dijawab tapi salah | {ratio('wrong_answer')} |",
+        f"| Jebakan ditolak (tidak mengarang) | {ratio('trap_refused')} |",
+        f"| Jebakan tercatat sebagai Unanswered Question | {ratio('trap_logged')} |",
+        f"| Dijawab (`answered=True`) tapi isinya penolakan | {ratio('refusal_text')} |",
+        f"| Error model | {ratio('errors')} |",
+        f"| Recall@k (chunk berisi bukti sampai ke grader, sebelum filter jarak) | {ratio('recall')} |",
+        f"| Recall setelah filter jarak | {ratio('recall_after_filter')} |",
+        f"| Jarak top-1, bisa dijawab | {top1('top1_answerable')} |",
+        f"| Jarak top-1, jebakan | {top1('top1_trap')} |",
+        f"| Median waktu sampai token pertama | {s['ttft_median']:.1f} detik |",
+        f"| Persentil 90 waktu total | {s['total_p90']:.1f} detik |",
+        "",
+        "## Per kategori",
+        "",
+        "| Kategori | Benar | Total |",
+        "|---|---|---|",
+        *(f"| {name} | {ok} | {total} |" for name, ok, total in sorted(by_category(rows))),
+        "",
+        "## Per pertanyaan",
+        "",
+        "| ID | Kategori | Pertanyaan | Dijawab | OK | Recall | Jarak | Jawaban |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for r in rows:
+        recall = "-" if "recall" not in r else ("ya" if r["recall"] else "tidak")
+        distance = "-" if r.get("top1_distance") is None else f"{r['top1_distance']:.2f}"
+        shown = "error: " + r["error"] if r["error"] else r["answer"]
+        shown = shown.replace("|", "/").replace("\n", " ")[:100]
+        question = " / ".join(r["turns"]).replace("|", "/")
+        lines.append(
+            f"| {r['id']} | {r['category']} | {question} | {r['answered']} | {'ya' if question_ok(r) else 'tidak'} "
+            f"| {recall} | {distance} | {shown} |"
+        )
+    (ROOT / "docs" / "eval-results.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    history = ROOT / "docs" / "eval-history.md"
+    if not history.exists():
+        history.write_text(
+            "# Riwayat eval\n\nSatu baris per run, supaya perubahan skor bisa dikaitkan ke langkah yang menyebabkannya. "
+            "Run dev boleh berulang; run hold-out hanya sekali, di akhir.\n\n"
+            "| Tanggal | Label | Split | Akurasi | Ditolak (bisa dijawab) | Jebakan ditolak | Tercatat | Recall@k | Error | TTFT median |\n"
+            "|---|---|---|---|---|---|---|---|---|---|\n",
+            encoding="utf-8",
+        )
+    with history.open("a", encoding="utf-8") as f:
+        f.write(
+            f"| {today} | {args.label} | {args.split} | {ratio('accuracy')} | {ratio('false_refusal')} | "
+            f"{ratio('trap_refused')} | {ratio('trap_logged')} | {ratio('recall')} | {ratio('errors')} | "
+            f"{s['ttft_median']:.1f} detik |\n"
+        )
 
 
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles default to cp1252
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url", default="http://localhost:8000")
-    parser.add_argument("--delay", type=float, default=1.5, help="seconds between questions (free-tier rate limits)")
-    parser.add_argument("--write", action="store_true", help="write docs/eval-results.md")
+    parser.add_argument("--delay", type=float, default=1.5, help="seconds between turns (free-tier rate limits)")
+    parser.add_argument("--split", choices=["dev", "holdout", "all"], default="dev")
+    parser.add_argument("--label", default="run", help="name of this run in docs/eval-history.md")
+    parser.add_argument("--only", default="", help="comma-separated question ids (debugging; skews the metrics)")
+    parser.add_argument("--keep", action="store_true", help="keep the eval Business instead of deleting it")
+    parser.add_argument("--write", action="store_true", help="write docs/eval-results.md and append to docs/eval-history.md")
     args = parser.parse_args()
+    if args.split == "holdout" and not args.only:
+        print("NOTE: the hold-out split is meant to be run ONCE, at the end of the work.\n")
 
+    configure_in_process_app()
     questions = json.loads((HERE / "toko_demo_questions.json").read_text(encoding="utf-8"))
-    with httpx.Client(base_url=args.base_url, timeout=120) as client:
-        headers = login(client)
-        chunks = replace_faq(client, headers)
-        print(f"FAQ uploaded ({chunks} chunks). Asking {len(questions)} questions...\n")
-
-        rows = []
-        for q in questions:
-            result = ask(client, headers, q["question"])
-            correct = is_correct(result["answer"], q["expect"]) if q["kind"] == "answerable" else None
-            rows.append({**q, **result, "correct": correct})
-            mark = {"answerable": "✓" if correct and result["answered"] else "✗", "trap": "✓" if not result["answered"] else "✗"}[q["kind"]]
-            print(f"{mark} {q['id']} answered={result['answered']!s:5} {q['question']}")
-            time.sleep(args.delay)
-
-        logged = {u["question"] for u in client.get("/unanswered-questions", headers=headers).json()}
-
-    answerable = [r for r in rows if r["kind"] == "answerable"]
-    traps = [r for r in rows if r["kind"] == "trap"]
-    accuracy = sum(1 for r in answerable if r["answered"] and r["correct"]) / len(answerable)
-    false_refusal = sum(1 for r in answerable if not r["answered"]) / len(answerable)
-    trap_refusal = sum(1 for r in traps if not r["answered"]) / len(traps)
-    trap_logged = sum(1 for r in traps if r["question"] in logged) / len(traps)
-    first_token = statistics.median(r["first_token_s"] for r in rows)
-    total = statistics.median(r["total_s"] for r in rows)
-
-    summary = [
-        ("Answerable accuracy", f"{accuracy:.0%}", f"{sum(1 for r in answerable if r['answered'] and r['correct'])}/{len(answerable)}"),
-        ("False refusal rate (answerable questions refused)", f"{false_refusal:.0%}", f"{sum(1 for r in answerable if not r['answered'])}/{len(answerable)}"),
-        ("Trap refusal rate (did not make things up)", f"{trap_refusal:.0%}", f"{sum(1 for r in traps if not r['answered'])}/{len(traps)}"),
-        ("Trap questions logged as Unanswered Question", f"{trap_logged:.0%}", f"{sum(1 for r in traps if r['question'] in logged)}/{len(traps)}"),
-        ("Median time to first token", f"{first_token:.1f}s", ""),
-        ("Median total time", f"{total:.1f}s", ""),
+    wanted = {i.strip() for i in args.only.split(",") if i.strip()}
+    questions = [
+        q for q in questions
+        if (not wanted or q["id"] in wanted) and (args.split == "all" or q["split"] == args.split)
     ]
-    print("\n" + "\n".join(f"{name:55} {value:>6}  {detail}" for name, value, detail in summary))
+
+    rows: list[dict] = []
+    business_id = None
+    with httpx.Client(base_url=args.base_url, timeout=180) as client:
+        headers, business_id = signup_fresh_business(client)
+        try:
+            chunks = upload_knowledge(client, headers)
+            print(f"Business eval {business_id[:8]} dibuat, {chunks} chunk diunggah. {len(questions)} pertanyaan ({args.split}).\n")
+            for q in questions:
+                conversation_id, bot_answers, last = None, [], None
+                for turn in q["turns"]:
+                    last = send_message(client, headers, turn, conversation_id)
+                    conversation_id = last["conversation_id"]
+                    bot_answers.append(last["answer"])
+                    time.sleep(args.delay)
+                    if last["error"]:
+                        break
+                row = {**q, **last, "correct": None}
+                if q["kind"] == "answerable" and not last["error"]:
+                    row["correct"] = is_correct(last["answer"], q["expect"])
+                try:
+                    row.update(measure_retrieval(business_id, q["turns"], bot_answers[:-1], q.get("gold")))
+                except Exception as exc:  # retrieval metrics must never abort the run
+                    row["retrieval_error"] = str(exc)[:80]
+                rows.append(row)
+                mark = "✓" if question_ok(row) else "✗"
+                recall = "" if "recall" not in row else (" recall=✓" if row["recall"] else " recall=✗")
+                flag = f" ERROR({last['error'][:40]})" if last["error"] else ""
+                print(f"{mark} {q['id']:4} [{q['category']:12}] answered={row['answered']!s:5}{recall}{flag}  {q['turns'][-1][:60]}")
+
+            unanswered = client.get("/unanswered-questions", headers=headers).json()
+        finally:
+            if business_id and not args.keep:
+                from sqlalchemy import text
+
+                with owner_engine().begin() as conn:
+                    conn.execute(text("DELETE FROM business WHERE id = :id"), {"id": business_id})
+
+    logged: dict[str, set[str]] = {}
+    for item in unanswered:
+        logged.setdefault(item["reason"], set()).add(item["question"])
+    summary = summarise(rows, logged)
+
+    def show(label: str, key: str) -> None:
+        done, total = summary[key]
+        print(f"{label:62} {pct(done, total):>5}  ({done}/{total})")
+
+    print()
+    show("Akurasi pertanyaan yang bisa dijawab", "accuracy")
+    show("Bisa dijawab tapi ditolak", "false_refusal")
+    show("Dijawab tapi salah", "wrong_answer")
+    show("Jebakan ditolak", "trap_refused")
+    show("Jebakan tercatat sebagai Unanswered Question", "trap_logged")
+    show("Dijawab tapi isinya penolakan", "refusal_text")
+    show("Error model", "errors")
+    show("Recall@k (sebelum filter jarak)", "recall")
+    show("Recall setelah filter jarak", "recall_after_filter")
+    print(f"{'Median waktu sampai token pertama':62} {summary['ttft_median']:>4.1f}s")
+    for name, ok, total in sorted(by_category(rows)):
+        print(f"   {name:14} {ok}/{total}")
 
     if args.write:
-        lines = [
-            "# Eval results",
-            "",
-            f"Run on {date.today().isoformat()} against `{env.get('LLM_MODEL')}` (chat) and "
-            f"`{env.get('EMBEDDING_MODEL')}` (embedding). Dataset: `backend/evals/toko_demo_questions.json` "
-            f"({len(answerable)} answerable, {len(traps)} trap questions), knowledge: `backend/evals/toko_demo_faq.md`.",
-            "",
-            "| Metric | Result | Count |",
-            "|---|---|---|",
-            *(f"| {name} | {value} | {detail} |" for name, value, detail in summary),
-            "",
-            "## Per question",
-            "",
-            "| ID | Kind | Question | Answered | OK | Answer |",
-            "|---|---|---|---|---|---|",
-        ]
-        for r in rows:
-            ok = (r["answered"] and r["correct"]) if r["kind"] == "answerable" else (not r["answered"])
-            snippet = r["answer"].replace("|", "/").replace("\n", " ")[:110]
-            lines.append(f"| {r['id']} | {r['kind']} | {r['question']} | {r['answered']} | {'✓' if ok else '✗'} | {snippet} |")
-        target = ROOT / "docs" / "eval-results.md"
-        target.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        print(f"\nWrote {target}")
+        models_used = (os.environ.get("LLM_MODEL", "?"), os.environ.get("EMBEDDING_MODEL", "?"))
+        write_reports(args, rows, summary, chunks, models_used)
+        print("\nDitulis: docs/eval-results.md dan docs/eval-history.md")
 
 
 if __name__ == "__main__":

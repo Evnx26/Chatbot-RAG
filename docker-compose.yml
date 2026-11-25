@@ -43,6 +43,10 @@ services:
       NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-}
       EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+      # Dev/eval only: cache embeddings on disk so repeated eval runs do not burn the rate limit.
+      EMBEDDING_CACHE_DIR: /cache/embeddings
+    volumes:
+      - ./.cache/embeddings:/cache/embeddings
     ports:
       - "8000:8000"
     depends_on:

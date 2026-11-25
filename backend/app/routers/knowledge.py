@@ -51,7 +51,8 @@ def upload_knowledge(
         ) from None
     except UnreadableFile:
         raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_CONTENT, "File tidak bisa dibaca atau tidak berisi teks"
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "File tidak bisa dibaca atau tidak berisi teks. PDF hasil scan (berupa gambar) belum didukung.",
         ) from None
     except ModelError as exc:
         logger.warning("Knowledge upload failed at the model provider: %s", exc)
