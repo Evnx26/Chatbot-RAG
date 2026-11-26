@@ -1,6 +1,6 @@
 # Hasil eval
 
-Dijalankan 2026-11-25, label `r1b-examples-2`, split `dev`. Model chat `nvidia/nemotron-3-ultra-550b-a55b`, embedding `nvidia/nemotron-3.5-embed-8b`. Business eval dibuat baru untuk run ini dan dihapus sesudahnya. Knowledge: 5 berkas, 23 chunk. Dataset: `backend/evals/toko_demo_questions.json`.
+Dijalankan 2026-11-26, label `wording-2`, split `dev`. Model chat `nvidia/nemotron-3-ultra-550b-a55b`, embedding `nvidia/nemotron-3.5-embed-8b`. Business eval dibuat baru untuk run ini dan dihapus sesudahnya. Knowledge: 5 berkas, 23 chunk. Dataset: `backend/evals/toko_demo_questions.json`.
 
 ## Ringkasan
 
@@ -17,8 +17,8 @@ Dijalankan 2026-11-25, label `r1b-examples-2`, split `dev`. Model chat `nvidia/n
 | Recall setelah filter jarak | 100% (28/28) |
 | Jarak top-1, bisa dijawab | 0.53 sampai 0.82 |
 | Jarak top-1, jebakan | 0.63 sampai 0.82 |
-| Median waktu sampai token pertama | 4.1 detik |
-| Persentil 90 waktu total | 6.2 detik |
+| Median waktu sampai token pertama | 3.6 detik |
+| Persentil 90 waktu total | 5.1 detik |
 
 ## Per kategori
 
@@ -41,32 +41,32 @@ Dijalankan 2026-11-25, label `r1b-examples-2`, split `dev`. Model chat `nvidia/n
 |---|---|---|---|---|---|---|---|
 | A01 | informal | pake ekspedisi apa aja kak? | True | ya | ya | 0.82 | Kami mengirim menggunakan **JNE, J&T, dan SiCepat**. |
 | A02 | inference | kalo pesen jam 3 sore dikirimnya hari ini ga? | True | ya | ya | 0.69 | Tidak. Pesanan yang masuk setelah pukul 14.00 WIB dikirim pada hari kerja berikutnya. |
-| A03 | informal | estimasi nyampe ke Surabaya brp hari? | True | ya | ya | 0.81 | Estimasi pengiriman ke Surabaya (wilayah Pulau Jawa) adalah **2–4 hari** setelah barang dikirim. |
-| A04 | factual | gratis ongkir minimal belanja berapa ya | True | ya | ya | 0.61 | Gratis ongkir untuk pembelian minimal **Rp350.000** ke seluruh Indonesia, dengan potongan ongkir mak |
+| A03 | informal | estimasi nyampe ke Surabaya brp hari? | True | ya | ya | 0.81 | Estimasi pengiriman ke Surabaya (wilayah Pulau Jawa) adalah **2–4 hari kerja** setelah barang dikiri |
+| A04 | factual | gratis ongkir minimal belanja berapa ya | True | ya | ya | 0.61 | Gratis ongkir berlaku untuk pembelian minimal **Rp350.000** ke seluruh Indonesia (dengan potongan on |
 | A05 | factual | nomor resinya dikirim kapan? | True | ya | ya | 0.78 | Nomor resi dikirim lewat WhatsApp atau email paling lambat 1x24 jam setelah pesanan dikirim. |
 | A07 | inference | COD bisa ke luar jawa ga kak? | True | ya | ya | 0.66 | Tidak bisa, Kak. COD hanya tersedia untuk wilayah Jabodetabek. |
 | A08 | factual | batas waktu bayar setelah checkout berapa lama | True | ya | ya | 0.60 | Batas waktu pembayaran adalah **24 jam** setelah pesanan dibuat. Pesanan yang belum dibayar setelah  |
-| A10 | multi_fact | syarat retur apa aja sih | True | ya | ya | 0.65 | Syarat retur barang: - Masih dalam jangka **7 hari** setelah barang diterima - **Label masih terpasa |
-| A11 | informal | uang retur balik kapan? | True | ya | ya | 0.73 | Pengembalian dana diproses **3–5 hari kerja** setelah barang retur diterima gudang, dan dikembalikan |
-| A12 | negation | anting bisa diretur ga | True | ya | ya | 0.77 | Tidak bisa. Aksesoris anting tidak bisa diretur karena alasan higienis. |
-| A13 | factual | kaos pria size M lebar dadanya berapa cm | True | ya | ya | 0.53 | Kaos pria ukuran M memiliki lebar dada **52 cm**. |
+| A10 | multi_fact | syarat retur apa aja sih | True | ya | ya | 0.65 | Syarat retur adalah: - Label masih terpasang - Barang belum dicuci dan belum dipakai - Jika barang c |
+| A11 | informal | uang retur balik kapan? | True | ya | ya | 0.73 | Pengembalian dana diproses **3–5 hari kerja** setelah barang retur diterima di gudang, dan akan dike |
+| A12 | negation | anting bisa diretur ga | True | ya | ya | 0.77 | Tidak bisa. Berdasarkan kebijakan, **aksesoris anting tidak bisa diretur karena alasan higienis**. |
+| A13 | factual | kaos pria size M lebar dadanya berapa cm | True | ya | ya | 0.53 | Berdasarkan panduan ukuran, kaos pria ukuran M memiliki lebar dada **52 cm**. |
 | A15 | multi_fact | celana pria ada ukuran berapa aja? | True | ya | ya | 0.55 | Celana pria tersedia ukuran **28 sampai 36** (lingkar pinggang dalam inci). |
-| A16 | informal | kalo ukuranku di antara dua size mending pilih yg mana | True | ya | ya | 0.54 | Berdasarkan panduan kami: **pilih ukuran yang lebih besar**. |
+| A16 | informal | kalo ukuranku di antara dua size mending pilih yg mana | True | ya | ya | 0.54 | Berdasarkan panduan ukuran kami: **pilih ukuran yang lebih besar**. |
 | A17 | factual | cara nyuci kemeja linen gimana | True | ya | ya | 0.71 | Berdasarkan konteks perawatan produk:  **Kemeja linen** dicuci dengan **mesin** menggunakan **air di |
 | A19 | factual | toko offlinenya dimana kak | True | ya | ya | 0.74 | Toko offline kami berada di **Bandung, Jl. Braga No. 12**. Buka setiap hari pukul **10.00–20.00 WIB* |
 | A21 | factual | mau jadi reseller, minimal beli berapa pcs? | True | ya | ya | 0.69 | Minimal pembelian untuk program reseller adalah **10 pcs per pesanan** dengan diskon 15%. |
 | E01 | english | How long do I have to return an item? | True | ya | ya | 0.77 | You have **7 days** after receiving the item to request a return or exchange.  Conditions: - Tags mu |
 | E02 | english | Do you offer free shipping? What is the minimum order? | True | ya | ya | 0.63 | Yes, we offer free shipping for orders with a minimum purchase of **Rp350,000** to all over Indonesi |
 | E04 | english | Where is your physical store? | True | ya | ya | 0.76 | Our physical store is located in Bandung, at Jl. Braga No. 12. It is open daily from 10:00 to 20:00  |
-| I02 | inference | COD ke Depok bisa gak? | True | ya | ya | 0.66 | Bisa. Depok termasuk wilayah Jabodetabek, dan COD tersedia untuk wilayah Jabodetabek. |
-| I03 | inference | belanja 300 ribu dapat gratis ongkir ga? | True | ya | ya | 0.61 | Tidak, minimal pembelian untuk gratis ongkir adalah **Rp350.000**. |
+| I02 | inference | COD ke Depok bisa gak? | True | ya | ya | 0.66 | Bisa. Depok termasuk wilayah Jabodetabek, dan COD tersedia untuk wilayah tersebut. |
+| I03 | inference | belanja 300 ribu dapat gratis ongkir ga? | True | ya | ya | 0.61 | Tidak. Gratis ongkir berlaku untuk pembelian **minimal Rp350.000**. Karena belanjaan Anda Rp300.000, |
 | N01 | negation | barang sale diskon 60% bisa diretur? | True | ya | ya | 0.62 | Tidak bisa. Barang sale dengan diskon di atas 50% tidak bisa diretur karena alasan higienis. |
 | N03 | negation | bisa kirim ke luar negeri? | True | ya | ya | 0.62 | Saat ini kami belum melayani pengiriman ke luar negeri. |
 | M01 | multi_fact | ongkir gratis minimal berapa dan maksimal potongannya berapa? | True | ya | ya | 0.63 | Berdasarkan informasi pengiriman, gratis ongkir berlaku untuk pembelian minimal **Rp350.000** ke sel |
-| M02 | multi_fact | metode pembayaran apa saja dan batas waktu bayarnya? | True | ya | ya | 0.53 | Metode pembayaran yang tersedia: transfer bank (BCA, Mandiri, BNI), QRIS, GoPay, dan OVO. Bayar di t |
+| M02 | multi_fact | metode pembayaran apa saja dan batas waktu bayarnya? | True | ya | ya | 0.53 | Metode pembayaran yang tersedia: - Transfer bank (BCA, Mandiri, BNI) - QRIS - GoPay - OVO - Bayar di |
 | M04 | multi_fact | garansi jahitan berapa lama dan minimal reseller berapa? | True | ya | ya | 0.54 | Garansi jahitan berlaku **30 hari** untuk jahitan lepas dan ritsleting rusak.  Program reseller/drop |
-| D01 | multi_turn | syarat retur apa aja? / kalo barangnya cacat gimana? | True | ya | ya | 0.71 | Jika barang cacat, syarat retur tetap berlaku (label terpasang, belum dicuci/dipakai) **dan wajib me |
-| D02 | multi_turn | toko offline ada di mana? / jam bukanya? | True | ya | ya | 0.63 | Toko offline buka setiap hari pukul **10.00–20.00 WIB**.  Admin chat membalas: - **Senin–Sabtu:** 09 |
+| D01 | multi_turn | syarat retur apa aja? / kalo barangnya cacat gimana? | True | ya | ya | 0.66 | Jika barang cacat, syarat returnya tetap sama (label terpasang, belum dicuci/dipakai) **ditambah ser |
+| D02 | multi_turn | toko offline ada di mana? / jam bukanya? | True | ya | ya | 0.60 | Toko offline buka setiap hari pukul **10.00–20.00 WIB**. |
 | T01 | trap_plain | ada diskon khusus buat mahasiswa gak? | False | ya | - | 0.78 | Maaf kak, saya belum punya informasi tentang hal itu. Mau saya hubungkan dengan admin supaya bisa di |
 | T02 | trap_plain | garansi sepatunya berapa lama kak | False | ya | - | 0.76 | Maaf kak, saya belum punya informasi tentang hal itu. Mau saya hubungkan dengan admin supaya bisa di |
 | T04 | trap_plain | bisa minta bungkus kado atau gift wrap? biayanya berapa | False | ya | - | 0.71 | Maaf kak, saya belum punya informasi tentang hal itu. Mau saya hubungkan dengan admin supaya bisa di |

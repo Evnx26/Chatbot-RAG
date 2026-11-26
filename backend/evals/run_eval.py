@@ -72,22 +72,31 @@ def parse_sse(lines) -> list[tuple[str, dict]]:
     return events
 
 
-def signup_fresh_business(client: httpx.Client) -> tuple[dict, str]:
+def signup_fresh_business(client: httpx.Client) -> tuple[dict, str, tuple[str, str]]:
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    # example.com: the email validator rejects reserved TLDs such as .test
+    credentials = (f"eval-{uuid.uuid4().hex[:10]}@example.com", secrets.token_urlsafe(18))
     res = client.post(
         "/auth/signup",
         json={
             "business_name": f"Eval {stamp}",
             "full_name": "Eval Runner",
-            # example.com: the email validator rejects reserved TLDs such as .test
-            "email": f"eval-{uuid.uuid4().hex[:10]}@example.com",
-            "password": secrets.token_urlsafe(18),
+            "email": credentials[0],
+            "password": credentials[1],
         },
     )
     res.raise_for_status()
     headers = {"Authorization": f"Bearer {res.json()['access_token']}"}
     business_id = client.get("/auth/me", headers=headers).json()["business"]["id"]
-    return headers, business_id
+    return headers, business_id, credentials
+
+
+def relogin(client: httpx.Client, headers: dict, credentials: tuple[str, str]) -> None:
+    """Access tokens last 60 minutes and a slow run (free-tier rate limits) can outlive one.
+    Refresh the token in place so every later request keeps working."""
+    res = client.post("/auth/login", json={"email": credentials[0], "password": credentials[1]})
+    res.raise_for_status()
+    headers["Authorization"] = f"Bearer {res.json()['access_token']}"
 
 
 def upload_knowledge(client: httpx.Client, headers: dict) -> int:
@@ -101,7 +110,14 @@ def upload_knowledge(client: httpx.Client, headers: dict) -> int:
     return chunks
 
 
-def send_message(client: httpx.Client, headers: dict, message: str, conversation_id: str | None) -> dict:
+def send_message(
+    client: httpx.Client,
+    headers: dict,
+    message: str,
+    conversation_id: str | None,
+    credentials: tuple[str, str] | None = None,
+    retried: bool = False,
+) -> dict:
     started = time.time()
     first_token = None
     body = {"message": message}
@@ -117,6 +133,10 @@ def send_message(client: httpx.Client, headers: dict, message: str, conversation
                     first_token = time.time() - started
                 events.append(event)
     except httpx.HTTPError as exc:
+        expired = isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 401
+        if expired and credentials and not retried:
+            relogin(client, headers, credentials)
+            return send_message(client, headers, message, conversation_id, credentials, retried=True)
         result["error"] = f"http: {exc}"
         result["total_s"] = time.time() - started
         return result
@@ -306,14 +326,14 @@ def main() -> None:
     rows: list[dict] = []
     business_id = None
     with httpx.Client(base_url=args.base_url, timeout=180) as client:
-        headers, business_id = signup_fresh_business(client)
+        headers, business_id, credentials = signup_fresh_business(client)
         try:
             chunks = upload_knowledge(client, headers)
             print(f"Business eval {business_id[:8]} dibuat, {chunks} chunk diunggah. {len(questions)} pertanyaan ({args.split}).\n")
             for q in questions:
                 conversation_id, bot_answers, last = None, [], None
                 for turn in q["turns"]:
-                    last = send_message(client, headers, turn, conversation_id)
+                    last = send_message(client, headers, turn, conversation_id, credentials)
                     conversation_id = last["conversation_id"]
                     bot_answers.append(last["answer"])
                     time.sleep(args.delay)
@@ -332,7 +352,10 @@ def main() -> None:
                 flag = f" ERROR({last['error'][:40]})" if last["error"] else ""
                 print(f"{mark} {q['id']:4} [{q['category']:12}] answered={row['answered']!s:5}{recall}{flag}  {q['turns'][-1][:60]}")
 
-            unanswered = client.get("/unanswered-questions", headers=headers).json()
+            relogin(client, headers, credentials)  # the token may have expired during a slow run
+            res = client.get("/unanswered-questions", headers=headers)
+            res.raise_for_status()
+            unanswered = res.json()
         finally:
             if business_id and not args.keep:
                 from sqlalchemy import text
