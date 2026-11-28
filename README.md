@@ -60,6 +60,27 @@ Beberapa metrik dilaporkan bersamaan karena masing-masing bisa "dicurangi" sendi
 
 Skor setiap langkah perbaikan ada di [docs/eval-history.md](docs/eval-history.md), dan rincian run terakhir per pertanyaan di [docs/eval-results.md](docs/eval-results.md). Selisih satu pertanyaan antar run masih termasuk noise (model dijalankan dengan temperatur 0,2), jadi tiap baseline dijalankan dua kali. Waktu sampai token pertama sangat bergantung pada beban API free tier: pada Knowledge yang sama median-nya pernah 4,5 dan 16,3 detik.
 
+### Hasil terakhir
+
+Model chat `nvidia/nemotron-3-ultra-550b-a55b`, embedding `nvidia/nemotron-3.5-embed-8b`, Knowledge 23 chunk.
+
+| Metrik | Dev (41 pertanyaan) | Hold-out (17 pertanyaan, dijalankan sekali) |
+|---|---|---|
+| Akurasi pertanyaan yang bisa dijawab | 100% (28/28) | 100% (11/11) |
+| Pertanyaan sah yang ditolak | 0% | 0% |
+| Jebakan ditolak dan tercatat sebagai Unanswered Question | 100% (13/13) | 100% (6/6) |
+| Recall@4 (chunk bukti sampai ke grader) | 100% | 100% |
+| Bukti di peringkat 1 / MRR | 89–93% / 0,94–0,96 | 91% / 0,955 |
+| Penolakan Inggris ditulis dalam bahasa Inggris | 2/2 | 0/1 (lihat catatan) |
+
+Hal yang perlu dibaca bersama angka itu:
+
+- **Hold-out sejalan dengan dev**, jadi 100% di dev bukan sekadar hasil menyetel ke set itu. Tapi sampelnya kecil (11 dan 6 pertanyaan), jadi selisih satu pertanyaan sudah 9 sampai 17 poin persentase.
+- **Penolakan Inggris 0/1 di hold-out:** panggilan LLM yang menulis penolakan kena rate limit, sehingga teks cadangan berbahasa Indonesia yang dipakai. Perilakunya benar (tidak ada error, dan pertanyaan tetap tercatat), tetapi di bawah throttling Visitor berbahasa Inggris menerima penolakan berbahasa Indonesia.
+- **Rate limit API free tier** membuat 18–22% pertanyaan harus diulang otomatis pada run terakhir (dilaporkan di `docs/eval-results.md`). Dua run lain di riwayat ditandai tercemar dan skornya tidak dipakai. Waktu sampai token pertama di run itu 7 sampai 9 detik; saat API longgar sebelumnya 3,5 sampai 5 detik.
+- Dataset punya satu pertanyaan inferensi yang kadang gagal antar run (A07, "COD ke luar Jawa?"). Di run terakhir lolos.
+- Tiga perubahan yang diusulkan review dicoba dan **ditolak** karena datanya tidak mendukung (kondensasi tiap giliran, chunking per heading, dan hybrid search tidak dikerjakan karena recall sudah 100%). Alasan lengkapnya ada di [docs/eval-history.md](docs/eval-history.md).
+
 Embedding bisa disimpan di disk selama pengembangan (`EMBEDDING_CACHE_DIR`, sudah diatur di `docker-compose.yml` ke `.cache/embeddings`) agar run berulang tidak menghabiskan rate limit.
 
 ## Test backend
