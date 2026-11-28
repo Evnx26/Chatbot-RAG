@@ -13,6 +13,7 @@ import pytest
 from app.knowledge.service import _splitter
 from app.rag.graph import TOP_K
 from evals.scoring import (
+    answered_in_english,
     contains_phrase,
     evidence_found,
     first_evidence_rank,
@@ -102,6 +103,16 @@ def test_is_correct_ands_groups_and_ors_alternatives():
     assert is_correct("Retur dalam 7 hari ya", [["7 hari", "tujuh hari"]])
     assert is_correct("label terpasang dan belum dicuci", [["label"], ["dicuci", "dipakai"]])
     assert not is_correct("label terpasang", [["label"], ["dicuci", "dipakai"]])
+
+
+def test_answered_in_english_tells_the_two_languages_apart():
+    assert answered_in_english("Sorry, I don't have that information. Can I connect you with an admin?")
+    assert answered_in_english("Unfortunately I do not have details about that, but our admin can help.")
+    assert not answered_in_english(
+        "Maaf kak, saya belum punya informasi tentang hal itu. Mau saya hubungkan dengan admin?"
+    )
+    assert not answered_in_english("Retur bisa dalam 7 hari.")
+    assert not answered_in_english("")
 
 
 def test_contains_phrase_matches_whole_words_only():

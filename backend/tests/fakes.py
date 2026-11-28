@@ -40,7 +40,7 @@ from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage  # no
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult  # noqa: E402
 from pydantic import Field  # noqa: E402
 
-from app.rag.graph import CONDENSE_PROMPT, GRADE_PROMPT  # noqa: E402
+from app.rag.graph import CONDENSE_PROMPT, DECLINE_MESSAGE, DECLINE_PROMPT, GRADE_PROMPT  # noqa: E402
 
 
 class ScriptedChat(BaseChatModel):
@@ -53,6 +53,8 @@ class ScriptedChat(BaseChatModel):
 
     grade_verdict: str = "YA"
     condense_text: str | None = None  # override the question rewrite ("" = empty rewrite)
+    decline_text: str | None = None  # wording of the decline ("" = empty); None = the static message
+    fail_on_decline: bool = False
     fail_on_answer: bool = False
     answer_text: str | None = None  # override the echoed answer (e.g. "" = empty answer)
     on_answer: Callable[[], None] | None = None
@@ -72,6 +74,10 @@ class ScriptedChat(BaseChatModel):
             return last.rsplit("Pertanyaan terakhir:", 1)[-1].strip()
         if system.startswith(GRADE_PROMPT[:30]):
             return self.grade_verdict
+        if system.startswith(DECLINE_PROMPT[:30]):
+            if self.fail_on_decline:
+                raise RuntimeError("provider exploded while wording the decline")
+            return DECLINE_MESSAGE if self.decline_text is None else self.decline_text
         if self.fail_on_answer:
             raise RuntimeError("provider exploded")
         if self.on_answer:

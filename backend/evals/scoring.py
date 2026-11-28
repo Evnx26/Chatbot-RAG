@@ -35,6 +35,26 @@ def is_correct(answer: str, expect: list[list[str]]) -> bool:
     return all(any(normalise(alternative) in haystack for alternative in group) for group in expect)
 
 
+_ENGLISH_WORDS = {
+    "sorry", "i", "don't", "do", "not", "have", "the", "you", "your", "to", "with", "that",
+    "information", "admin", "connect", "help", "can", "would", "like", "about", "unfortunately",
+}
+_INDONESIAN_WORDS = {
+    "maaf", "kak", "saya", "belum", "tidak", "mau", "hubungkan", "dengan", "informasi", "tentang",
+    "supaya", "dibantu", "langsung", "yang", "untuk", "kami",
+}
+
+
+def answered_in_english(text: str) -> bool:
+    """Rough check that a reply is English: several English function words, no Indonesian ones.
+
+    Good enough for the one thing it is used for (does the decline follow an English Visitor's
+    language?); it is not a language detector.
+    """
+    words = set(re.findall(r"[a-z']+", normalise(text)))
+    return len(words & _ENGLISH_WORDS) >= 3 and not (words & _INDONESIAN_WORDS)
+
+
 def contains_phrase(text: str, phrase: str) -> bool:
     """Whole-word match: 'member' must not match inside Indonesian 'memberikan'."""
     pattern = r"(?<!\w)" + re.escape(normalise(phrase)) + r"(?!\w)"

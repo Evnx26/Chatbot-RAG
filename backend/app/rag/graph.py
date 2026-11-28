@@ -28,6 +28,14 @@ DECLINE_MESSAGE = (
     "Mau saya hubungkan dengan admin supaya bisa dibantu langsung?"
 )
 
+DECLINE_PROMPT = (
+    "Pertanyaan Visitor tidak terjawab oleh Knowledge bisnis ini. Kamu adalah asisten yang ramah. "
+    "Tulis satu atau dua kalimat singkat: minta maaf karena belum punya informasinya, lalu "
+    "tawarkan untuk menghubungkan Visitor dengan admin. Jangan menebak jawaban dan jangan "
+    "menambahkan fakta apa pun. Tulis dalam bahasa yang sama dengan pertanyaan Visitor "
+    "(pertanyaan berbahasa Inggris dijawab dalam bahasa Inggris)."
+)
+
 PERSONA = (
     "Kamu adalah asisten yang ramah dan membantu bagi Visitor sebuah bisnis. Jawab dengan sopan, "
     "singkat, dan jelas. Gunakan bahasa yang sama dengan bahasa Visitor (default bahasa Indonesia)."
@@ -170,7 +178,17 @@ def answer(state: ConversationState) -> ConversationState:
 
 
 def decline(state: ConversationState) -> ConversationState:
-    return {"answer": DECLINE_MESSAGE}
+    """Tell the Visitor, in their own language, that the Knowledge does not cover this.
+
+    One short LLM call, only on this path. If it fails or comes back empty the static Indonesian
+    message is used: a decline must never turn into an error just because the wording failed.
+    """
+    messages = [SystemMessage(DECLINE_PROMPT), HumanMessage(f"Pertanyaan Visitor: {state['question']}")]
+    try:
+        wording = strip_think(models.chat_invoke(messages))
+    except models.ModelError:
+        wording = ""
+    return {"answer": wording or DECLINE_MESSAGE}
 
 
 def _route_after_grade(state: ConversationState) -> Literal["answer", "decline"]:

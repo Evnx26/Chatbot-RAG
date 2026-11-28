@@ -6,7 +6,7 @@ from sqlalchemy import text
 
 from app.ai import models
 from app.rag.conversation import ThinkFilter
-from app.rag.graph import DECLINE_MESSAGE
+from app.rag.graph import DECLINE_MESSAGE, DECLINE_PROMPT
 
 from .test_auth_api import auth, signup
 from .test_knowledge import FAQ, upload
@@ -69,12 +69,41 @@ def test_question_outside_knowledge_is_logged_as_unanswered(client, fake_models,
     assert answer_text(events).strip() == DECLINE_MESSAGE
     assert events[-1][1]["answered"] is False
     # Nothing relevant was retrieved, so no LLM call was spent on grading or answering, and a
-    # first turn has no history to rewrite against (rewriting every turn was rejected, see graph.py).
-    assert len(fake_models.calls) == calls_before
+    # first turn has no history to rewrite against (rewriting every turn was rejected, see
+    # graph.py). The only call is the short one that words the decline in the Visitor's language.
+    new_calls = fake_models.calls[calls_before:]
+    assert len(new_calls) == 1
+    assert new_calls[0].startswith(DECLINE_PROMPT[:30])
 
     logged = client.get("/unanswered-questions", headers=auth(token)).json()
     assert [q["question"] for q in logged] == ["diskon mahasiswa kampus"]
     assert logged[0]["reason"] == "not_in_knowledge"
+
+
+def test_the_decline_is_worded_by_the_model_in_the_visitors_language(client, fake_models, token):
+    fake_models.decline_text = "Sorry, I don't have that information. Shall I connect you with an admin?"
+    events = ask(client, token, "Do you give a student discount?")
+    assert answer_text(events).strip() == fake_models.decline_text
+    assert events[-1][1]["answered"] is False
+    # The question the Visitor asked reaches the wording prompt, so the model can match the language.
+    assert any("Do you give a student discount?" in call and call.startswith(DECLINE_PROMPT[:30]) for call in fake_models.calls)
+    assert len(client.get("/unanswered-questions", headers=auth(token)).json()) == 1
+
+
+@pytest.mark.parametrize("failure", ["raises", "empty"])
+def test_a_failing_decline_wording_falls_back_to_the_static_message_not_an_error(
+    client, fake_models, token, failure
+):
+    if failure == "raises":
+        fake_models.fail_on_decline = True
+    else:
+        fake_models.decline_text = ""
+    events = ask(client, token, "diskon mahasiswa kampus")
+    assert events[-1][0] == "done"
+    assert answer_text(events).strip() == DECLINE_MESSAGE
+    # Still recorded as a Knowledge gap, not as a provider failure.
+    logged = client.get("/unanswered-questions", headers=auth(token)).json()
+    assert [q["reason"] for q in logged] == ["not_in_knowledge"]
 
 
 def test_a_first_turn_is_never_rewritten(client, fake_models, token):

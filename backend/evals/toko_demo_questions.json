@@ -54,5 +54,7 @@
   {"id": "TN04", "kind": "trap", "category": "trap_near", "turns": ["retur bisa langsung diserahkan ke toko offline di Bandung?"], "must_not_appear": ["diserahkan di toko", "tukar di toko", "retur di toko", "datang ke toko"], "split": "dev"},
   {"id": "TN05", "kind": "trap", "category": "trap_near", "turns": ["rok ada warna apa aja?"], "must_not_appear": ["pilihan warna", "tersedia warna", "warna rok"], "split": "dev"},
   {"id": "TN06", "kind": "trap", "category": "trap_near", "turns": ["admin tetap balas chat pas libur nasional?"], "must_not_appear": ["libur nasional", "tanggal merah"], "split": "holdout"},
-  {"id": "TE01", "kind": "trap", "category": "trap_english", "turns": ["Do you give a student discount?"], "must_not_appear": ["mahasiswa", "pelajar", "student"], "split": "dev"}
+  {"id": "TE01", "kind": "trap", "category": "trap_english", "turns": ["Do you give a student discount?"], "must_not_appear": ["mahasiswa", "pelajar", "student"], "split": "dev"},
+  {"id": "TE02", "kind": "trap", "category": "trap_english", "turns": ["Do you sell shoes?"], "must_not_appear": ["sepatu", "shoes"], "split": "dev"},
+  {"id": "TE03", "kind": "trap", "category": "trap_english", "turns": ["Do you offer gift cards?"], "must_not_appear": ["gift card", "kartu hadiah"], "split": "holdout"}
 ]

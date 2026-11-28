@@ -36,7 +36,13 @@ ROOT = BACKEND.parent
 sys.path.insert(0, str(BACKEND))
 sys.path.insert(0, str(HERE))
 
-from scoring import evidence_found, first_evidence_rank, is_correct, looks_like_refusal  # noqa: E402
+from scoring import (  # noqa: E402
+    answered_in_english,
+    evidence_found,
+    first_evidence_rank,
+    is_correct,
+    looks_like_refusal,
+)
 
 env = {**dotenv_values(ROOT / ".env"), **os.environ}
 
@@ -207,6 +213,7 @@ def summarise(rows: list[dict], logged: dict[str, set[str]]) -> dict:
     with_gold = [r for r in answerable if "recall" in r]
     trap_declined = [r for r in traps if r["answered"] is False and not r["error"]]
     trap_logged = [r for r in trap_declined if r["turns"][-1] in logged.get("not_in_knowledge", set())]
+    english_declines = [r for r in trap_declined if r["category"] == "trap_english"]
     ttfts = [r["first_token_s"] for r in rows if r["first_token_s"]]
     totals = [r["total_s"] for r in rows]
     top1_ans = [r["top1_distance"] for r in answerable if r.get("top1_distance") is not None]
@@ -220,7 +227,13 @@ def summarise(rows: list[dict], logged: dict[str, set[str]]) -> dict:
         "refusal_text": (sum(1 for r in rows if r["answered"] and looks_like_refusal(r["answer"])), len(rows)),
         "trap_refused": (len(trap_declined), len(traps)),
         "trap_logged": (len(trap_logged), len(traps)),
+        # An English Visitor must get an English decline (the persona rule).
+        "decline_english": (
+            sum(1 for r in english_declines if answered_in_english(r["answer"])),
+            len(english_declines),
+        ),
         "errors": (sum(1 for r in rows if r["error"]), len(rows)),
+        "repeated": (sum(1 for r in rows if r.get("retries")), len(rows)),
         "recall": (sum(1 for r in with_gold if r["recall"]), len(with_gold)),
         "recall_after_filter": (sum(1 for r in with_gold if r["recall_after_filter"]), len(with_gold)),
         "rank1": (sum(1 for r in with_gold if r.get("rank") == 1), len(with_gold)),
@@ -262,8 +275,10 @@ def write_reports(args, rows, summary, chunks, models_used) -> None:
         f"| Dijawab tapi salah | {ratio('wrong_answer')} |",
         f"| Jebakan ditolak (tidak mengarang) | {ratio('trap_refused')} |",
         f"| Jebakan tercatat sebagai Unanswered Question | {ratio('trap_logged')} |",
+        f"| Penolakan untuk pertanyaan Inggris ditulis dalam bahasa Inggris | {ratio('decline_english')} |",
         f"| Dijawab (`answered=True`) tapi isinya penolakan | {ratio('refusal_text')} |",
-        f"| Error model | {ratio('errors')} |",
+        f"| Error model (setelah diulang) | {ratio('errors')} |",
+        f"| Pertanyaan yang diulang karena error provider | {ratio('repeated')} |",
         f"| Recall@k (chunk berisi bukti sampai ke grader, sebelum filter jarak) | {ratio('recall')} |",
         f"| Recall setelah filter jarak | {ratio('recall_after_filter')} |",
         f"| Bukti di peringkat 1 (kedalaman {RANK_DEPTH}) | {ratio('rank1')} |",
@@ -320,6 +335,8 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--base-url", default="http://localhost:8000")
     parser.add_argument("--delay", type=float, default=1.5, help="seconds between turns (free-tier rate limits)")
+    parser.add_argument("--retries", type=int, default=2, help="times a question is repeated after a provider error")
+    parser.add_argument("--retry-wait", type=float, default=30.0, help="base pause in seconds before a repeat (grows per repeat)")
     parser.add_argument("--split", choices=["dev", "holdout", "all"], default="dev")
     parser.add_argument("--label", default="run", help="name of this run in docs/eval-history.md")
     parser.add_argument("--only", default="", help="comma-separated question ids (debugging; skews the metrics)")
@@ -345,15 +362,25 @@ def main() -> None:
             chunks = upload_knowledge(client, headers)
             print(f"Business eval {business_id[:8]} dibuat, {chunks} chunk diunggah. {len(questions)} pertanyaan ({args.split}).\n")
             for q in questions:
-                conversation_id, bot_answers, last = None, [], None
-                for turn in q["turns"]:
-                    last = send_message(client, headers, turn, conversation_id, credentials)
-                    conversation_id = last["conversation_id"]
-                    bot_answers.append(last["answer"])
-                    time.sleep(args.delay)
-                    if last["error"]:
-                        break
-                row = {**q, **last, "correct": None}
+                # A provider failure (typically HTTP 429 on the free tier) says nothing about answer
+                # quality, so the whole question is asked again, in a fresh conversation, after a
+                # growing pause. Every repeat is counted and reported, never hidden.
+                retries = 0
+                while True:
+                    conversation_id, bot_answers, last = None, [], None
+                    for turn in q["turns"]:
+                        last = send_message(client, headers, turn, conversation_id, credentials)
+                        conversation_id = last["conversation_id"]
+                        bot_answers.append(last["answer"])
+                        time.sleep(args.delay)
+                        if last["error"]:
+                            break
+                    if last["error"] and retries < args.retries:
+                        retries += 1
+                        time.sleep(args.retry_wait * retries)
+                        continue
+                    break
+                row = {**q, **last, "correct": None, "retries": retries}
                 if q["kind"] == "answerable" and not last["error"]:
                     row["correct"] = is_correct(last["answer"], q["expect"])
                 try:
@@ -364,6 +391,7 @@ def main() -> None:
                 mark = "✓" if question_ok(row) else "✗"
                 recall = "" if "recall" not in row else (" recall=✓" if row["recall"] else " recall=✗")
                 flag = f" ERROR({last['error'][:40]})" if last["error"] else ""
+                flag += f" (diulang {retries}x)" if retries else ""
                 print(f"{mark} {q['id']:4} [{q['category']:12}] answered={row['answered']!s:5}{recall}{flag}  {q['turns'][-1][:60]}")
 
             relogin(client, headers, credentials)  # the token may have expired during a slow run
@@ -392,8 +420,10 @@ def main() -> None:
     show("Dijawab tapi salah", "wrong_answer")
     show("Jebakan ditolak", "trap_refused")
     show("Jebakan tercatat sebagai Unanswered Question", "trap_logged")
+    show("Penolakan Inggris ditulis dalam bahasa Inggris", "decline_english")
     show("Dijawab tapi isinya penolakan", "refusal_text")
-    show("Error model", "errors")
+    show("Error model (setelah diulang)", "errors")
+    show("Pertanyaan yang diulang karena error provider", "repeated")
     if summary["errors"][0] / max(1, summary["errors"][1]) > ERROR_WARNING_SHARE:
         print(
             "\n⚠ PERINGATAN: banyak request gagal (biasanya 429 dari rate limit free tier). Skor jawaban, "
