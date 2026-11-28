@@ -52,6 +52,7 @@ class ScriptedChat(BaseChatModel):
     """
 
     grade_verdict: str = "YA"
+    condense_text: str | None = None  # override the question rewrite ("" = empty rewrite)
     fail_on_answer: bool = False
     answer_text: str | None = None  # override the echoed answer (e.g. "" = empty answer)
     on_answer: Callable[[], None] | None = None
@@ -66,6 +67,8 @@ class ScriptedChat(BaseChatModel):
         system = str(messages[0].content)
         last = str(messages[-1].content)
         if system.startswith(CONDENSE_PROMPT[:30]):
+            if self.condense_text is not None:
+                return self.condense_text
             return last.rsplit("Pertanyaan terakhir:", 1)[-1].strip()
         if system.startswith(GRADE_PROMPT[:30]):
             return self.grade_verdict

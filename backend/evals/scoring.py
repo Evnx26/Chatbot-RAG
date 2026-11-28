@@ -46,6 +46,19 @@ def looks_like_refusal(answer: str) -> bool:
     return any(pattern in haystack for pattern in _REFUSAL_PATTERNS)
 
 
+def first_evidence_rank(chunk_texts: list[str], gold: list[str]) -> int | None:
+    """1-based rank of the first chunk holding ANY gold phrase, or None if none does.
+
+    Recall@k only says "was it in the top k". The rank also shows whether a change moved the
+    evidence from 4th place to 1st, which matters long before it falls out of the top k.
+    """
+    phrases = [normalise(g) for g in gold]
+    for rank, text in enumerate(chunk_texts, start=1):
+        if any(phrase in normalise(text) for phrase in phrases):
+            return rank
+    return None
+
+
 def evidence_found(chunk_texts: list[str], gold: list[str]) -> bool:
     """True when EVERY gold phrase occurs in the retrieved chunks.
 

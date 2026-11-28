@@ -17,7 +17,7 @@ from app.knowledge.retrieval import RetrievedChunk, retrieve_chunks
 
 TOP_K = 4
 # Chunks farther than this (cosine distance) are treated as irrelevant without asking
-# the LLM. Calibrated with evals/calibrate_distance.py for nemotron-3.5-embed-8b: answerable
+# the LLM. Calibrated from the top-1 distances run_eval.py reports, for nemotron-3.5-embed-8b: answerable
 # questions reach 0.86 while the nearest trap is at 0.68, so distance alone cannot separate
 # them. The threshold therefore only drops clearly unrelated chunks; the LLM grader is what
 # rejects near-topic traps. Depends on EMBEDDING_MODEL: recalibrate after changing it.
@@ -93,6 +93,7 @@ class ConversationState(TypedDict, total=False):
     business_id: uuid.UUID
     question: str
     history: list[tuple[str, str]]  # (role, content), oldest first
+    top_k: int  # optional override of TOP_K (eval only)
     standalone_question: str
     chunks: list[RetrievedChunk]
     answerable: bool
@@ -117,6 +118,10 @@ def _parse_verdict(text: str) -> bool:
 
 
 def condense(state: ConversationState) -> ConversationState:
+    # Only follow-ups are rewritten. Rewriting EVERY turn (R2) was measured and rejected:
+    # MRR 0.938 -> 0.946/0.958 (within run-to-run noise), recall unchanged at 100%, answers
+    # unchanged, but +1 LLM call per turn and +0.9-1.3 s time to first token. See
+    # docs/eval-history.md. Revisit if Knowledge grows enough for recall@k to drop.
     if not state["history"]:
         return {"standalone_question": state["question"]}
     messages = [
@@ -128,9 +133,10 @@ def condense(state: ConversationState) -> ConversationState:
 
 
 def retrieve(state: ConversationState) -> ConversationState:
+    # `top_k` is only set by the eval, to read ranks deeper than the grader ever sees.
     query_vector = models.embed_query(state["standalone_question"])
     with db.business_scope(state["business_id"]) as session:
-        chunks = retrieve_chunks(session, state["business_id"], query_vector, k=TOP_K)
+        chunks = retrieve_chunks(session, state["business_id"], query_vector, k=state.get("top_k", TOP_K))
     return {"chunks": chunks}
 
 

@@ -12,7 +12,14 @@ import pytest
 
 from app.knowledge.service import _splitter
 from app.rag.graph import TOP_K
-from evals.scoring import contains_phrase, evidence_found, is_correct, looks_like_refusal, normalise
+from evals.scoring import (
+    contains_phrase,
+    evidence_found,
+    first_evidence_rank,
+    is_correct,
+    looks_like_refusal,
+    normalise,
+)
 
 EVALS = Path(__file__).resolve().parents[1] / "evals"
 QUESTIONS = json.loads((EVALS / "toko_demo_questions.json").read_text(encoding="utf-8"))
@@ -107,6 +114,15 @@ def test_looks_like_refusal_catches_polite_declines_in_both_languages():
     assert looks_like_refusal("Maaf kak, saya belum punya informasi tentang itu.")
     assert looks_like_refusal("I don't know the answer to that.")
     assert not looks_like_refusal("Retur bisa dalam 7 hari.")
+
+
+def test_first_evidence_rank_is_one_based_and_none_when_absent():
+    chunks = ["tentang kami", "Retur dalam 7 hari setelah barang diterima.", "privasi"]
+    assert first_evidence_rank(chunks, ["dalam 7 hari"]) == 2
+    assert first_evidence_rank(chunks, ["tentang kami"]) == 1
+    assert first_evidence_rank(chunks, ["asuransi"]) is None
+    # ANY gold phrase counts for the rank (recall is the one that needs all of them)
+    assert first_evidence_rank(chunks, ["asuransi", "privasi"]) == 3
 
 
 def test_evidence_found_needs_every_phrase_in_the_retrieved_chunks():

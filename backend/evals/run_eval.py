@@ -36,7 +36,7 @@ ROOT = BACKEND.parent
 sys.path.insert(0, str(BACKEND))
 sys.path.insert(0, str(HERE))
 
-from scoring import evidence_found, is_correct, looks_like_refusal  # noqa: E402
+from scoring import evidence_found, first_evidence_rank, is_correct, looks_like_refusal  # noqa: E402
 
 env = {**dotenv_values(ROOT / ".env"), **os.environ}
 
@@ -155,25 +155,32 @@ def send_message(
 
 # --- in-process retrieval metrics ---
 
+RANK_DEPTH = 10  # how deep to look for the first chunk holding the evidence
+
 
 def measure_retrieval(business_id: str, turns: list[str], bot_answers: list[str], gold: list[str] | None) -> dict:
     """Run the graph's own condense + retrieve for the final turn, with the real history."""
-    from app.rag.graph import MAX_DISTANCE, condense, retrieve
+    from app.rag.graph import MAX_DISTANCE, TOP_K, condense, retrieve
 
     history: list[tuple[str, str]] = []
     for visitor_turn, bot_answer in zip(turns[:-1], bot_answers, strict=False):
         history += [("visitor", visitor_turn), ("bot", bot_answer)]
-    state = {"business_id": uuid.UUID(business_id), "question": turns[-1], "history": history}
+    # Ask the graph's own retrieve node for RANK_DEPTH chunks. The grader only ever sees the
+    # first TOP_K, so recall is judged on those; the deeper tail is used for the rank metric.
+    state = {"business_id": uuid.UUID(business_id), "question": turns[-1], "history": history, "top_k": RANK_DEPTH}
     state.update(condense(state))
     chunks = retrieve(state)["chunks"]
-    texts = [c.content for c in chunks]
+    seen_by_grader = chunks[:TOP_K]
     measured = {
         "standalone": state["standalone_question"],
         "top1_distance": chunks[0].distance if chunks else None,
     }
     if gold:
-        measured["recall"] = evidence_found(texts, gold)
-        measured["recall_after_filter"] = evidence_found([c.content for c in chunks if c.distance <= MAX_DISTANCE], gold)
+        measured["recall"] = evidence_found([c.content for c in seen_by_grader], gold)
+        measured["recall_after_filter"] = evidence_found(
+            [c.content for c in seen_by_grader if c.distance <= MAX_DISTANCE], gold
+        )
+        measured["rank"] = first_evidence_rank([c.content for c in chunks], gold)
     return measured
 
 
@@ -215,6 +222,8 @@ def summarise(rows: list[dict], logged: dict[str, set[str]]) -> dict:
         "errors": (sum(1 for r in rows if r["error"]), len(rows)),
         "recall": (sum(1 for r in with_gold if r["recall"]), len(with_gold)),
         "recall_after_filter": (sum(1 for r in with_gold if r["recall_after_filter"]), len(with_gold)),
+        "rank1": (sum(1 for r in with_gold if r.get("rank") == 1), len(with_gold)),
+        "mrr": statistics.mean((1 / r["rank"]) if r.get("rank") else 0.0 for r in with_gold) if with_gold else 0.0,
         "ttft_median": statistics.median(ttfts) if ttfts else 0.0,
         "total_p90": sorted(totals)[int(0.9 * (len(totals) - 1))] if totals else 0.0,
         "top1_answerable": (min(top1_ans), max(top1_ans)) if top1_ans else None,
@@ -256,6 +265,8 @@ def write_reports(args, rows, summary, chunks, models_used) -> None:
         f"| Error model | {ratio('errors')} |",
         f"| Recall@k (chunk berisi bukti sampai ke grader, sebelum filter jarak) | {ratio('recall')} |",
         f"| Recall setelah filter jarak | {ratio('recall_after_filter')} |",
+        f"| Bukti di peringkat 1 (kedalaman {RANK_DEPTH}) | {ratio('rank1')} |",
+        f"| MRR peringkat bukti pertama (kedalaman {RANK_DEPTH}) | {s['mrr']:.3f} |",
         f"| Jarak top-1, bisa dijawab | {top1('top1_answerable')} |",
         f"| Jarak top-1, jebakan | {top1('top1_trap')} |",
         f"| Median waktu sampai token pertama | {s['ttft_median']:.1f} detik |",
@@ -269,18 +280,19 @@ def write_reports(args, rows, summary, chunks, models_used) -> None:
         "",
         "## Per pertanyaan",
         "",
-        "| ID | Kategori | Pertanyaan | Dijawab | OK | Recall | Jarak | Jawaban |",
-        "|---|---|---|---|---|---|---|---|",
+        "| ID | Kategori | Pertanyaan | Dijawab | OK | Recall | Peringkat | Jarak | Jawaban |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for r in rows:
         recall = "-" if "recall" not in r else ("ya" if r["recall"] else "tidak")
+        rank = "-" if "recall" not in r else (str(r["rank"]) if r.get("rank") else f">{RANK_DEPTH}")
         distance = "-" if r.get("top1_distance") is None else f"{r['top1_distance']:.2f}"
         shown = "error: " + r["error"] if r["error"] else r["answer"]
         shown = shown.replace("|", "/").replace("\n", " ")[:100]
         question = " / ".join(r["turns"]).replace("|", "/")
         lines.append(
             f"| {r['id']} | {r['category']} | {question} | {r['answered']} | {'ya' if question_ok(r) else 'tidak'} "
-            f"| {recall} | {distance} | {shown} |"
+            f"| {recall} | {rank} | {distance} | {shown} |"
         )
     (ROOT / "docs" / "eval-results.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -289,15 +301,15 @@ def write_reports(args, rows, summary, chunks, models_used) -> None:
         history.write_text(
             "# Riwayat eval\n\nSatu baris per run, supaya perubahan skor bisa dikaitkan ke langkah yang menyebabkannya. "
             "Run dev boleh berulang; run hold-out hanya sekali, di akhir.\n\n"
-            "| Tanggal | Label | Split | Akurasi | Ditolak (bisa dijawab) | Jebakan ditolak | Tercatat | Recall@k | Error | TTFT median |\n"
-            "|---|---|---|---|---|---|---|---|---|---|\n",
+            "| Tanggal | Label | Split | Akurasi | Ditolak (bisa dijawab) | Jebakan ditolak | Tercatat | Recall@k | Error | TTFT median | MRR |\n"
+            "|---|---|---|---|---|---|---|---|---|---|---|\n",
             encoding="utf-8",
         )
     with history.open("a", encoding="utf-8") as f:
         f.write(
             f"| {today} | {args.label} | {args.split} | {ratio('accuracy')} | {ratio('false_refusal')} | "
             f"{ratio('trap_refused')} | {ratio('trap_logged')} | {ratio('recall')} | {ratio('errors')} | "
-            f"{s['ttft_median']:.1f} detik |\n"
+            f"{s['ttft_median']:.1f} detik | {s['mrr']:.3f} |\n"
         )
 
 
@@ -382,6 +394,8 @@ def main() -> None:
     show("Error model", "errors")
     show("Recall@k (sebelum filter jarak)", "recall")
     show("Recall setelah filter jarak", "recall_after_filter")
+    show("Bukti di peringkat 1", "rank1")
+    print(f"{'MRR peringkat bukti pertama (kedalaman ' + str(RANK_DEPTH) + ')':62} {summary['mrr']:>5.3f}")
     print(f"{'Median waktu sampai token pertama':62} {summary['ttft_median']:>4.1f}s")
     for name, ok, total in sorted(by_category(rows)):
         print(f"   {name:14} {ok}/{total}")

@@ -68,12 +68,35 @@ def test_question_outside_knowledge_is_logged_as_unanswered(client, fake_models,
     events = ask(client, token, "diskon mahasiswa kampus")
     assert answer_text(events).strip() == DECLINE_MESSAGE
     assert events[-1][1]["answered"] is False
-    # Nothing relevant was retrieved, so no LLM call was spent on grading or answering.
+    # Nothing relevant was retrieved, so no LLM call was spent on grading or answering, and a
+    # first turn has no history to rewrite against (rewriting every turn was rejected, see graph.py).
     assert len(fake_models.calls) == calls_before
 
     logged = client.get("/unanswered-questions", headers=auth(token)).json()
     assert [q["question"] for q in logged] == ["diskon mahasiswa kampus"]
     assert logged[0]["reason"] == "not_in_knowledge"
+
+
+def test_a_first_turn_is_never_rewritten(client, fake_models, token):
+    ask(client, token, "pengembalian barang dalam 7 hari")
+    assert not any("Pertanyaan terakhir" in call for call in fake_models.calls)
+
+
+def test_a_follow_up_is_retrieved_with_its_rewrite_not_its_own_words(client, fake_models, token):
+    first = ask(client, token, "diskon mahasiswa kampus")
+    # The fake embedding is word-based: the follow-up shares no word with the Knowledge, so
+    # only the rewritten, self-contained question can find the "7 hari" chunk.
+    fake_models.condense_text = "pengembalian barang dalam 7 hari"
+    events = ask(client, token, "kalau yang itu gimana", first[0][1]["conversation_id"])
+    assert events[-1][1]["answered"] is True
+    assert "7 hari" in answer_text(events)
+
+
+def test_an_empty_rewrite_falls_back_to_the_follow_up_itself(client, fake_models, token):
+    first = ask(client, token, "pengembalian barang")
+    fake_models.condense_text = ""
+    events = ask(client, token, "pengembalian barang dalam 7 hari", first[0][1]["conversation_id"])
+    assert events[-1][1]["answered"] is True
 
 
 def test_near_topic_question_is_rejected_by_the_grader(client, fake_models, token):
@@ -194,7 +217,14 @@ def _two_businesses_with_b_secret(client):
 def _assert_a_never_sees_b(client, fake_models, token_a):
     # A asks the exact words of B's secret chunk: B's chunk is the nearest neighbour overall.
     events = ask(client, token_a, SECRET_B)
-    everything = json.dumps(events) + "\n".join(fake_models.calls)
+    # The question itself is A's own text and legitimately reaches the rewrite and grader
+    # prompts. What must never happen is B's chunk arriving as retrieved CONTEXT, or in a reply.
+    contexts = []
+    for call in fake_models.calls:
+        for opening, closing in (("<konteks>", "</konteks>"), ("KONTEKS:", "PERTANYAAN:")):
+            if opening in call:
+                contexts.append(call.split(opening, 1)[1].split(closing, 1)[0])
+    everything = json.dumps(events) + "\n".join(contexts)
     assert "99887766" not in everything
     assert "brankas" not in everything
 
