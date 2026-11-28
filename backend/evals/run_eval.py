@@ -156,6 +156,7 @@ def send_message(
 # --- in-process retrieval metrics ---
 
 RANK_DEPTH = 10  # how deep to look for the first chunk holding the evidence
+ERROR_WARNING_SHARE = 0.05  # above this share of failed requests a run is not comparable
 
 
 def measure_retrieval(business_id: str, turns: list[str], bot_answers: list[str], gold: list[str] | None) -> dict:
@@ -308,7 +309,8 @@ def write_reports(args, rows, summary, chunks, models_used) -> None:
     with history.open("a", encoding="utf-8") as f:
         f.write(
             f"| {today} | {args.label} | {args.split} | {ratio('accuracy')} | {ratio('false_refusal')} | "
-            f"{ratio('trap_refused')} | {ratio('trap_logged')} | {ratio('recall')} | {ratio('errors')} | "
+            f"{ratio('trap_refused')} | {ratio('trap_logged')} | {ratio('recall')} | "
+            f"{ratio('errors')}{' ⚠ tercemar' if s['errors'][0] / max(1, s['errors'][1]) > ERROR_WARNING_SHARE else ''} | "
             f"{s['ttft_median']:.1f} detik | {s['mrr']:.3f} |\n"
         )
 
@@ -392,6 +394,11 @@ def main() -> None:
     show("Jebakan tercatat sebagai Unanswered Question", "trap_logged")
     show("Dijawab tapi isinya penolakan", "refusal_text")
     show("Error model", "errors")
+    if summary["errors"][0] / max(1, summary["errors"][1]) > ERROR_WARNING_SHARE:
+        print(
+            "\n⚠ PERINGATAN: banyak request gagal (biasanya 429 dari rate limit free tier). Skor jawaban, "
+            "jebakan, dan TTFT run ini tidak bisa dibandingkan dengan run lain; hanya metrik retrieval yang sah."
+        )
     show("Recall@k (sebelum filter jarak)", "recall")
     show("Recall setelah filter jarak", "recall_after_filter")
     show("Bukti di peringkat 1", "rank1")

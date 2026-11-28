@@ -9,6 +9,7 @@ Satu baris per run, supaya perubahan skor bisa dikaitkan ke langkah yang menyeba
 - **R1, kriteria plus tiga contoh umum di prompt:** 100% di dua run, jebakan tetap 12/12. **Diambil.**
 - **Penggantian kata Avoid di prompt:** 100% di dua run. **Diambil.**
 - **R2, kondensasi pertanyaan di setiap giliran:** MRR 0,938 menjadi 0,958 dan 0,946 (selisih antar run hampir sebesar keuntungannya), recall tetap 100%, jawaban tidak berubah, A01 naik dari peringkat 4 ke 2 tetapi D01 turun ke 2. Harganya satu panggilan LLM tambahan per giliran dan TTFT median 3,7 menjadi 4,6 sampai 5,0 detik. **Ditolak.** Kondensasi tetap hanya untuk pertanyaan lanjutan. Tinjau lagi bila Knowledge membesar sampai recall@k turun.
+- **R3, chunking per heading dengan judul bagian di tiap chunk (35 chunk, bukan 23):** dua run, tetapi **skor jawabannya tidak valid**. 27 pertanyaan gagal karena `429 Too Many Requests` yang menghabiskan seluruh backoff (error tersebar acak di semua kategori), jadi akurasi 57–61%, jebakan 75%, dan TTFT 8,8–10 detik di baris r3 tidak boleh dibandingkan dengan run lain. Metrik retrieval dihitung lokal dan tetap sah: MRR 0,938 menjadi 0,952, tetapi **A01 ("pake ekspedisi apa aja kak?") turun dari peringkat 4 ke 6**, keluar dari top-4, sehingga recall turun dari 100% ke 96% (27/28), sedangkan A11 naik dari peringkat 2 ke 1. Satu pertanyaan jatuh keluar dari yang dilihat grader lebih berat daripada satu pertanyaan naik dari peringkat 2 ke 1, dan judul bagian tidak menolong kasus yang menjadi sasarannya. **Ditolak**, kode dikembalikan. R4 (hybrid search) tidak dikerjakan: recall sudah 100% di baseline sehingga tidak ada kekurangan yang perlu ditutup.
 
 ## Semua run
 
@@ -24,3 +25,5 @@ Satu baris per run, supaya perubahan skor bisa dikaitkan ke langkah yang menyeba
 | 2026-11-26 | mrr-baseline | dev | 100% (28/28) | 0% (0/28) | 100% (12/12) | 100% (12/12) | 100% (28/28) | 0% (0/40) | 3.7 detik | 0.938 |
 | 2026-11-29 | r2-condense-1 | dev | 100% (28/28) | 0% (0/28) | 100% (12/12) | 100% (12/12) | 100% (28/28) | 0% (0/40) | 5.0 detik | 0.958 |
 | 2026-11-29 | r2-condense-2 | dev | 100% (28/28) | 0% (0/28) | 100% (12/12) | 100% (12/12) | 100% (28/28) | 0% (0/40) | 4.6 detik | 0.946 |
+| 2026-11-29 | r3-headings-1 | dev | 61% (17/28) | 4% (1/28) | 75% (9/12) | 75% (9/12) | 96% (27/28) | 32% (13/40) ⚠ tercemar | 8.8 detik | 0.952 |
+| 2026-11-29 | r3-headings-2 | dev | 57% (16/28) | 4% (1/28) | 75% (9/12) | 75% (9/12) | 96% (27/28) | 35% (14/40) ⚠ tercemar | 10.0 detik | 0.952 |
