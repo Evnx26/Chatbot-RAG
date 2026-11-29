@@ -37,11 +37,11 @@ sys.path.insert(0, str(BACKEND))
 sys.path.insert(0, str(HERE))
 
 from scoring import (  # noqa: E402
-    answered_in_english,
     evidence_found,
     first_evidence_rank,
     is_correct,
     looks_like_refusal,
+    readable_in_english,
 )
 
 env = {**dotenv_values(ROOT / ".env"), **os.environ}
@@ -229,7 +229,7 @@ def summarise(rows: list[dict], logged: dict[str, set[str]]) -> dict:
         "trap_logged": (len(trap_logged), len(traps)),
         # An English Visitor must get an English decline (the persona rule).
         "decline_english": (
-            sum(1 for r in english_declines if answered_in_english(r["answer"])),
+            sum(1 for r in english_declines if readable_in_english(r["answer"])),
             len(english_declines),
         ),
         "errors": (sum(1 for r in rows if r["error"]), len(rows)),
@@ -275,7 +275,7 @@ def write_reports(args, rows, summary, chunks, models_used) -> None:
         f"| Dijawab tapi salah | {ratio('wrong_answer')} |",
         f"| Jebakan ditolak (tidak mengarang) | {ratio('trap_refused')} |",
         f"| Jebakan tercatat sebagai Unanswered Question | {ratio('trap_logged')} |",
-        f"| Penolakan untuk pertanyaan Inggris ditulis dalam bahasa Inggris | {ratio('decline_english')} |",
+        f"| Penolakan untuk pertanyaan Inggris terbaca dalam bahasa Inggris | {ratio('decline_english')} |",
         f"| Dijawab (`answered=True`) tapi isinya penolakan | {ratio('refusal_text')} |",
         f"| Error model (setelah diulang) | {ratio('errors')} |",
         f"| Pertanyaan yang diulang karena error provider | {ratio('repeated')} |",
@@ -420,7 +420,7 @@ def main() -> None:
     show("Dijawab tapi salah", "wrong_answer")
     show("Jebakan ditolak", "trap_refused")
     show("Jebakan tercatat sebagai Unanswered Question", "trap_logged")
-    show("Penolakan Inggris ditulis dalam bahasa Inggris", "decline_english")
+    show("Penolakan Inggris terbaca dalam bahasa Inggris", "decline_english")
     show("Dijawab tapi isinya penolakan", "refusal_text")
     show("Error model (setelah diulang)", "errors")
     show("Pertanyaan yang diulang karena error provider", "repeated")

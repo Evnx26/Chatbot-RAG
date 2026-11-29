@@ -20,6 +20,7 @@ from evals.scoring import (
     is_correct,
     looks_like_refusal,
     normalise,
+    readable_in_english,
 )
 
 EVALS = Path(__file__).resolve().parents[1] / "evals"
@@ -113,6 +114,15 @@ def test_answered_in_english_tells_the_two_languages_apart():
     )
     assert not answered_in_english("Retur bisa dalam 7 hari.")
     assert not answered_in_english("")
+
+
+def test_readable_in_english_accepts_english_and_the_bilingual_fallback_but_not_indonesian_only():
+    from app.rag.graph import DECLINE_MESSAGE
+
+    assert readable_in_english("Sorry, I don't have that information. Can I connect you with an admin?")
+    assert readable_in_english(DECLINE_MESSAGE)  # bilingual: an English Visitor can read it
+    assert not readable_in_english("Maaf kak, saya belum punya informasi tentang hal itu. Mau saya hubungkan dengan admin?")
+    assert not readable_in_english("")
 
 
 def test_contains_phrase_matches_whole_words_only():

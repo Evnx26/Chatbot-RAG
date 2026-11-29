@@ -101,6 +101,8 @@ def test_a_failing_decline_wording_falls_back_to_the_static_message_not_an_error
     events = ask(client, token, "diskon mahasiswa kampus")
     assert events[-1][0] == "done"
     assert answer_text(events).strip() == DECLINE_MESSAGE
+    # The Visitor's language is unknown when the wording fails, so the fallback says it in both.
+    assert "Maaf kak" in DECLINE_MESSAGE and "Sorry, I don't have that information" in DECLINE_MESSAGE
     # Still recorded as a Knowledge gap, not as a provider failure.
     logged = client.get("/unanswered-questions", headers=auth(token)).json()
     assert [q["reason"] for q in logged] == ["not_in_knowledge"]

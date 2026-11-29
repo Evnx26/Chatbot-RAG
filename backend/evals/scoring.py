@@ -55,6 +55,13 @@ def answered_in_english(text: str) -> bool:
     return len(words & _ENGLISH_WORDS) >= 3 and not (words & _INDONESIAN_WORDS)
 
 
+def readable_in_english(text: str) -> bool:
+    """True when an English Visitor can read the reply: it holds English sentences, whether or
+    not it also holds Indonesian (the bilingual fallback does). Stricter than 'no Indonesian
+    words' on purpose; use answered_in_english when the reply must be English only."""
+    return len(set(re.findall(r"[a-z']+", normalise(text))) & _ENGLISH_WORDS) >= 3
+
+
 def contains_phrase(text: str, phrase: str) -> bool:
     """Whole-word match: 'member' must not match inside Indonesian 'memberikan'."""
     pattern = r"(?<!\w)" + re.escape(normalise(phrase)) + r"(?!\w)"

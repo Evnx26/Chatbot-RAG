@@ -23,9 +23,13 @@ TOP_K = 4
 # rejects near-topic traps. Depends on EMBEDDING_MODEL: recalibrate after changing it.
 MAX_DISTANCE = 0.92
 
+# Used only when the model call that words the decline fails (typically a rate limit). The
+# Visitor's language is unknown at that point, so it says the same thing in both languages
+# instead of guessing: an English Visitor still understands it.
 DECLINE_MESSAGE = (
     "Maaf kak, saya belum punya informasi tentang hal itu. "
-    "Mau saya hubungkan dengan admin supaya bisa dibantu langsung?"
+    "Mau saya hubungkan dengan admin supaya bisa dibantu langsung?\n\n"
+    "Sorry, I don't have that information. Would you like me to connect you with an admin?"
 )
 
 DECLINE_PROMPT = (

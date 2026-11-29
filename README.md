@@ -71,12 +71,12 @@ Model chat `nvidia/nemotron-3-ultra-550b-a55b`, embedding `nvidia/nemotron-3.5-e
 | Jebakan ditolak dan tercatat sebagai Unanswered Question | 100% (13/13) | 100% (6/6) |
 | Recall@4 (chunk bukti sampai ke grader) | 100% | 100% |
 | Bukti di peringkat 1 / MRR | 89–93% / 0,94–0,96 | 91% / 0,955 |
-| Penolakan Inggris ditulis dalam bahasa Inggris | 2/2 | 0/1 (lihat catatan) |
+| Penolakan Inggris ditulis dalam bahasa Inggris (definisi lama) | 2/2 | 0/1 (lihat catatan) |
 
 Hal yang perlu dibaca bersama angka itu:
 
 - **Hold-out sejalan dengan dev**, jadi 100% di dev bukan sekadar hasil menyetel ke set itu. Tapi sampelnya kecil (11 dan 6 pertanyaan), jadi selisih satu pertanyaan sudah 9 sampai 17 poin persentase.
-- **Penolakan Inggris 0/1 di hold-out:** panggilan LLM yang menulis penolakan kena rate limit, sehingga teks cadangan berbahasa Indonesia yang dipakai. Perilakunya benar (tidak ada error, dan pertanyaan tetap tercatat), tetapi di bawah throttling Visitor berbahasa Inggris menerima penolakan berbahasa Indonesia.
+- **Penolakan Inggris 0/1 di hold-out:** panggilan LLM yang menulis penolakan kena rate limit, sehingga teks cadangan berbahasa Indonesia yang dipakai. Perilakunya benar (tidak ada error, dan pertanyaan tetap tercatat), tetapi di bawah throttling Visitor berbahasa Inggris menerima penolakan berbahasa Indonesia. **Setelah run itu**, teks cadangan dijadikan dwibahasa (Indonesia dan Inggris), dan metriknya diganti menjadi "terbaca dalam bahasa Inggris". Perubahan ini dibuat setelah hold-out dan sengaja tidak dijalankan ulang di sana; hanya diperiksa pada empat pertanyaan dev (2/2 penolakan Inggris terbaca) dan lewat test unit untuk jalur cadangannya.
 - **Rate limit API free tier** membuat 18–22% pertanyaan harus diulang otomatis pada run terakhir (dilaporkan di `docs/eval-results.md`). Dua run lain di riwayat ditandai tercemar dan skornya tidak dipakai. Waktu sampai token pertama di run itu 7 sampai 9 detik; saat API longgar sebelumnya 3,5 sampai 5 detik.
 - Dataset punya satu pertanyaan inferensi yang kadang gagal antar run (A07, "COD ke luar Jawa?"). Di run terakhir lolos.
 - Tiga perubahan yang diusulkan review dicoba dan **ditolak** karena datanya tidak mendukung (kondensasi tiap giliran, chunking per heading, dan hybrid search tidak dikerjakan karena recall sudah 100%). Alasan lengkapnya ada di [docs/eval-history.md](docs/eval-history.md).
