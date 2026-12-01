@@ -1,17 +1,22 @@
-"""Idempotent seed: the Super Admin and the "Toko Demo" Business with its Admin.
+"""Idempotent seed: the Super Admin and the "Toko Demo" Business with its Admin and catalog.
 
 Runs as migrator/owner (bypasses RLS), because creating data across Businesses
 is an operator task, not an application task.
 """
 
+from pathlib import Path
+
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
+from app.catalog.csv_import import parse_catalog_csv
+from app.catalog.service import import_products
 from app.config import get_settings, require
 from app.models import Admin, Business, SuperAdmin
 from app.security import hash_password
 
 DEMO_BUSINESS_SLUG = "toko-demo"
+CATALOG_CSV = Path(__file__).parent / "seed_data" / "toko_demo_products.csv"
 
 
 def seed() -> None:
@@ -60,7 +65,25 @@ def seed() -> None:
                     full_name="Admin Toko Demo",
                 )
             )
-    print("Seed selesai: Super Admin dan Toko Demo siap.")
+
+        seed_catalog(session, business_id)
+    print("Seed selesai: Super Admin, Toko Demo, dan katalognya siap.")
+
+
+def seed_catalog(session: Session, business_id) -> None:
+    """Load the demo catalog through the SAME parser and import code an Admin uses.
+
+    Only when the shop has no Products yet: seeding runs on every `docker compose up`, and
+    importing again would reset stock the Admin has since edited.
+    """
+    if session.scalar(text("SELECT 1 FROM product WHERE business_id = :b LIMIT 1"), {"b": business_id}):
+        return
+    parsed = parse_catalog_csv(CATALOG_CSV.read_bytes())
+    if parsed.errors:
+        raise RuntimeError(
+            "Katalog demo tidak valid: " + "; ".join(f"baris {e.row}: {e.message}" for e in parsed.errors)
+        )
+    import_products(session, business_id, parsed.products)
 
 
 if __name__ == "__main__":

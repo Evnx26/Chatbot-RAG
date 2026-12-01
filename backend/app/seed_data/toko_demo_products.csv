@@ -1,0 +1,71 @@
+nama,kategori,gender,harga,deskripsi,gambar,warna,ukuran,stok
+Kaos Polos Pria,baju,pria,89000,Kaos polos potongan regular untuk dipakai harian.,,putih,S,8
+Kaos Polos Pria,baju,pria,89000,,,putih,M,12
+Kaos Polos Pria,baju,pria,89000,,,putih,L,10
+Kaos Polos Pria,baju,pria,89000,,,putih,XL,6
+Kaos Polos Pria,baju,pria,89000,,,hitam,S,4
+Kaos Polos Pria,baju,pria,89000,,,hitam,M,9
+Kaos Polos Pria,baju,pria,89000,,,hitam,L,0
+Kaos Polos Pria,baju,pria,89000,,,hitam,XL,3
+Kaos Polos Pria,baju,pria,89000,,,navy,M,5
+Kaos Polos Pria,baju,pria,89000,,,navy,L,4
+Kemeja Oxford Pria,baju,pria,165000,Kemeja lengan panjang untuk kerja dan acara resmi.,,biru muda,M,7
+Kemeja Oxford Pria,baju,pria,165000,,,biru muda,L,6
+Kemeja Oxford Pria,baju,pria,165000,,,biru muda,XL,2
+Kemeja Oxford Pria,baju,pria,165000,,,abu-abu,L,5
+Kemeja Oxford Pria,baju,pria,165000,,,abu-abu,XXL,3
+Kemeja Flanel Pria,baju,pria,175000,Kemeja flanel kotak-kotak lengan panjang.,,merah,M,6
+Kemeja Flanel Pria,baju,pria,175000,,,merah,L,5
+Kemeja Flanel Pria,baju,pria,175000,,,hijau,M,3
+Kemeja Flanel Pria,baju,pria,175000,,,hijau,L,0
+Blus Polos Wanita,baju,wanita,129000,Blus lengan panjang dengan kerah sederhana.,,putih,S,4
+Blus Polos Wanita,baju,wanita,129000,,,putih,M,6
+Blus Polos Wanita,baju,wanita,129000,,,putih,L,3
+Blus Polos Wanita,baju,wanita,129000,,,hitam,M,7
+Dress Bunga Wanita,baju,wanita,219000,Dress motif bunga dengan potongan A.,,merah muda,S,3
+Dress Bunga Wanita,baju,wanita,219000,,,merah muda,M,5
+Dress Bunga Wanita,baju,wanita,219000,,,merah muda,L,2
+Dress Bunga Wanita,baju,wanita,219000,,,biru,S,0
+Dress Bunga Wanita,baju,wanita,219000,,,biru,M,0
+Dress Bunga Wanita,baju,wanita,219000,,,biru,L,0
+Celana Chino Pria,celana,pria,199000,Celana chino potongan lurus.,,krem,30,4
+Celana Chino Pria,celana,pria,199000,,,krem,32,6
+Celana Chino Pria,celana,pria,199000,,,krem,34,3
+Celana Chino Pria,celana,pria,199000,,,krem,36,0
+Celana Chino Pria,celana,pria,199000,,,hitam,28,2
+Celana Chino Pria,celana,pria,199000,,,hitam,30,5
+Celana Chino Pria,celana,pria,199000,,,hitam,32,7
+Celana Chino Pria,celana,pria,199000,,,hitam,34,4
+Celana Jeans Pria,celana,pria,249000,Celana jeans potongan slim.,,biru tua,30,3
+Celana Jeans Pria,celana,pria,249000,,,biru tua,32,5
+Celana Jeans Pria,celana,pria,249000,,,biru tua,34,2
+Celana Kulot Wanita,celana,wanita,159000,Celana kulot dengan pinggang karet.,,hitam,ALL SIZE,10
+Celana Kulot Wanita,celana,wanita,159000,,,krem,ALL SIZE,0
+Celana Jogger,celana,unisex,139000,Celana jogger santai untuk harian.,,abu-abu,S,5
+Celana Jogger,celana,unisex,139000,,,abu-abu,M,8
+Celana Jogger,celana,unisex,139000,,,abu-abu,L,6
+Celana Jogger,celana,unisex,139000,,,abu-abu,XL,3
+Celana Jogger,celana,unisex,139000,,,hitam,M,4
+Celana Jogger,celana,unisex,139000,,,hitam,L,0
+Rok Plisket,rok,wanita,149000,Rok plisket dengan pinggang karet dan panjang semata kaki.,,hitam,ALL SIZE,6
+Rok Plisket,rok,wanita,149000,,,krem,ALL SIZE,12
+Rok Plisket,rok,wanita,149000,,,navy,ALL SIZE,0
+Rok Mini Denim,rok,wanita,179000,Rok mini denim dengan dua kantong depan.,,hitam,S,2
+Rok Mini Denim,rok,wanita,179000,,,hitam,M,8
+Rok Mini Denim,rok,wanita,179000,,,hitam,L,0
+Rok Mini Denim,rok,wanita,179000,,,biru,S,4
+Rok Mini Denim,rok,wanita,179000,,,biru,M,3
+Rok Mini Denim,rok,wanita,179000,,,biru,L,2
+Rok Span Midi,rok,wanita,169000,Rok span midi untuk kerja.,,hitam,S,3
+Rok Span Midi,rok,wanita,169000,,,hitam,M,6
+Rok Span Midi,rok,wanita,169000,,,hitam,L,4
+Rok Span Midi,rok,wanita,169000,,,abu-abu,M,2
+Ikat Pinggang Kulit,aksesoris,pria,129000,Ikat pinggang kulit sintetis dengan gesper logam.,,hitam,ALL SIZE,15
+Ikat Pinggang Kulit,aksesoris,pria,129000,,,cokelat,ALL SIZE,9
+Tas Selempang,aksesoris,unisex,189000,Tas selempang ukuran sedang dengan dua kompartemen.,,hitam,ALL SIZE,7
+Tas Selempang,aksesoris,unisex,189000,,,khaki,ALL SIZE,3
+Anting Mutiara,aksesoris,wanita,59000,Anting mutiara kecil.,,putih,ALL SIZE,20
+Syal Rajut,aksesoris,unisex,79000,Syal rajut yang hangat.,,abu-abu,ALL SIZE,0
+Syal Rajut,aksesoris,unisex,79000,,,merah,ALL SIZE,4
+Topi Baseball,aksesoris,unisex,69000,Topi baseball dengan tali pengatur.,,hitam,ALL SIZE,11
+Topi Baseball,aksesoris,unisex,69000,,,krem,ALL SIZE,5

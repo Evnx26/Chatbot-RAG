@@ -1,6 +1,7 @@
 """Deterministic stand-ins for the model provider. Tests never call NVIDIA."""
 
 import hashlib
+import json
 import math
 import re
 
@@ -40,7 +41,13 @@ from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage  # no
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult  # noqa: E402
 from pydantic import Field  # noqa: E402
 
-from app.rag.graph import CONDENSE_PROMPT, DECLINE_MESSAGE, DECLINE_PROMPT, GRADE_PROMPT  # noqa: E402
+from app.rag.graph import (  # noqa: E402
+    CATALOG_PLANNER_PROMPT,
+    CONDENSE_PROMPT,
+    DECLINE_MESSAGE,
+    DECLINE_PROMPT,
+    GRADE_PROMPT,
+)
 
 
 class ScriptedChat(BaseChatModel):
@@ -55,6 +62,9 @@ class ScriptedChat(BaseChatModel):
     condense_text: str | None = None  # override the question rewrite ("" = empty rewrite)
     decline_text: str | None = None  # wording of the decline ("" = empty); None = the static message
     fail_on_decline: bool = False
+    # Arguments of the search_catalog call the fake "model" makes; None = it chooses not to call it.
+    tool_call: dict | None = None
+    fail_on_planner: bool = False
     fail_on_answer: bool = False
     answer_text: str | None = None  # override the echoed answer (e.g. "" = empty answer)
     on_answer: Callable[[], None] | None = None
@@ -64,10 +74,25 @@ class ScriptedChat(BaseChatModel):
     def _llm_type(self) -> str:
         return "scripted-fake"
 
+    def _is_planner(self, messages: list[BaseMessage]) -> bool:
+        return str(messages[0].content).startswith(CATALOG_PLANNER_PROMPT[:30])
+
+    def _planner_tool_calls(self) -> list[dict]:
+        if self.tool_call is None:
+            return []
+        return [{"name": "search_catalog", "args": self.tool_call, "id": "call-1", "type": "tool_call"}]
+
+    def bind_tools(self, tools, **kwargs):  # the real tool model is patched in; this keeps BaseChatModel happy
+        return self
+
     def _reply(self, messages: list[BaseMessage]) -> str:
         self.calls.append("\n".join(str(m.content) for m in messages))
         system = str(messages[0].content)
         last = str(messages[-1].content)
+        if self._is_planner(messages):
+            if self.fail_on_planner:
+                raise RuntimeError("provider exploded while planning the catalog search")
+            return ""
         if system.startswith(CONDENSE_PROMPT[:30]):
             if self.condense_text is not None:
                 return self.condense_text
@@ -84,13 +109,28 @@ class ScriptedChat(BaseChatModel):
             self.on_answer()
         if self.answer_text is not None:
             return self.answer_text
-        context = last.split("KONTEKS:\n", 1)[-1].split("\n\nPERTANYAAN:", 1)[0]
-        first_chunk = context.split("\n\n[", 1)[0].removeprefix("[1] ")
-        return f"Menurut informasi toko: {first_chunk}"
+        parts = []
+        if "KATALOG (" in last:  # echo the catalog block so tests can see exactly what was handed over
+            parts.append("Menurut katalog: " + last.split("):\n", 1)[1].split("\n\nKONTEKS:", 1)[0].split("\n\nPERTANYAAN:", 1)[0])
+        if "KONTEKS:\n" in last:
+            context = last.split("KONTEKS:\n", 1)[-1].split("\n\nPERTANYAAN:", 1)[0]
+            parts.append("Menurut informasi toko: " + context.split("\n\n[", 1)[0].removeprefix("[1] "))
+        return " | ".join(parts)
 
     def _generate(self, messages: list[BaseMessage], stop=None, run_manager=None, **kwargs: Any) -> ChatResult:
-        return ChatResult(generations=[ChatGeneration(message=AIMessage(content=self._reply(messages)))])
+        text = self._reply(messages)
+        calls = self._planner_tool_calls() if self._is_planner(messages) else []
+        return ChatResult(generations=[ChatGeneration(message=AIMessage(content=text, tool_calls=calls))])
 
     def _stream(self, messages: list[BaseMessage], stop=None, run_manager=None, **kwargs: Any) -> Iterator[ChatGenerationChunk]:
-        for word in self._reply(messages).split(" "):
+        text = self._reply(messages)
+        if self._is_planner(messages):
+            # LangGraph's "messages" mode routes invoke() through here; tool calls travel as chunks.
+            chunks = [
+                {"name": c["name"], "args": json.dumps(c["args"]), "id": c["id"], "index": 0}
+                for c in self._planner_tool_calls()
+            ]
+            yield ChatGenerationChunk(message=AIMessageChunk(content="", tool_call_chunks=chunks))
+            return
+        for word in text.split(" "):
             yield ChatGenerationChunk(message=AIMessageChunk(content=word + " "))

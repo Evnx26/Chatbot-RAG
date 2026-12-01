@@ -58,20 +58,35 @@ def get_embeddings() -> Embeddings:
 
 
 @lru_cache
-def get_chat_model() -> Runnable:
+def _base_chat_model():
     from langchain_nvidia_ai_endpoints import ChatNVIDIA
 
     settings = get_settings()
-    llm = ChatNVIDIA(
+    return ChatNVIDIA(
         model=require(settings.llm_model, "LLM_MODEL"),
         api_key=require(settings.nvidia_api_key, "NVIDIA_API_KEY"),
         temperature=0.2,
         max_tokens=1024,
     )
+
+
+@lru_cache
+def get_chat_model() -> Runnable:
     # Reasoning models spend seconds (and the token budget) thinking before the first
     # answer token: measured ~8s time-to-first-token and occasional empty answers.
     # Grounded FAQ answers do not need it, so thinking is switched off.
-    return llm.with_thinking_mode(enabled=False)
+    return _base_chat_model().with_thinking_mode(enabled=False)
+
+
+def get_chat_tool_model(tools: list) -> Runnable:
+    """The same model with tools bound and thinking still off.
+
+    ORDER MATTERS. bind_tools on get_chat_model() succeeds but silently drops thinking_mode
+    (verified against the installed langchain_core: the resulting kwargs hold only tools and
+    tool_choice), so every tool decision would run with reasoning on again. Binding the tools
+    on the base model first and the thinking flag last keeps both.
+    """
+    return _base_chat_model().bind_tools(tools).bind(thinking_mode=False)
 
 
 def _check_dimension(vectors: list[list[float]]) -> list[list[float]]:
@@ -158,6 +173,16 @@ def chat_invoke(messages: list[BaseMessage]) -> str:
     """One non-streamed chat completion, returned as plain text."""
     try:
         return str(_call_with_retry(lambda: get_chat_model().invoke(messages)).content)
+    except Exception as exc:
+        raise ModelError(f"Chat request failed: {exc}") from exc
+
+
+def chat_tool_calls(messages: list[BaseMessage], tools: list) -> list[dict]:
+    """Let the model decide whether to call one of `tools`. Returns the calls it asked for
+    ({"name": ..., "args": {...}}), or an empty list when it chose to answer without one."""
+    try:
+        reply = _call_with_retry(lambda: get_chat_tool_model(tools).invoke(messages))
+        return [{"name": call["name"], "args": call.get("args") or {}} for call in (reply.tool_calls or [])]
     except Exception as exc:
         raise ModelError(f"Chat request failed: {exc}") from exc
 

@@ -123,4 +123,5 @@ def fake_models(monkeypatch):
     chat = ScriptedChat()
     monkeypatch.setattr(models, "get_embeddings", lambda: HashEmbeddings())
     monkeypatch.setattr(models, "get_chat_model", lambda: chat)
+    monkeypatch.setattr(models, "get_chat_tool_model", lambda tools: chat)
     return chat

@@ -51,14 +51,18 @@ Rangkaian pesan antara satu Visitor dan chatbot sebuah Business.
 _Avoid_: Chat, session, thread
 
 **Unanswered Question**:
-Pertanyaan Visitor yang tidak bisa dijawab chatbot dari Knowledge maupun katalog Product. Dicatat sebagai petunjuk Knowledge apa yang perlu ditambah Admin.
+Pertanyaan Visitor yang tidak bisa dijawab chatbot dari Knowledge maupun katalog Product. Dicatat sebagai petunjuk Knowledge apa yang perlu ditambah Admin. Pertanyaan tentang Product yang tidak ada di katalog juga dicatat di sini, dengan alasan tersendiri (permintaan Product), walau chatbot menjawabnya: itu sinyal Product apa yang dicari Visitor tetapi belum dijual.
 _Avoid_: Gap, missed question, fallback
 
 ### Isi
 
 **Product**:
-Barang yang dijual sebuah Business, tercatat di katalognya dengan kategori, harga, dan stok.
+Barang yang dijual sebuah Business, tercatat di katalognya dengan kategori, gender, harga, dan Variant-nya.
 _Avoid_: Item, barang, SKU
+
+**Variant**:
+Kombinasi warna dan ukuran dari sebuah Product, dengan stoknya sendiri. Stok hanya dicatat pada Variant, tidak pada Product.
+_Avoid_: SKU, varian, opsi
 
 **Knowledge**:
 Informasi non-katalog milik sebuah Business (FAQ, ongkir, retur, panduan ukuran, cara bayar) yang dipakai chatbot untuk menjawab.

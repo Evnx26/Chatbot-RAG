@@ -81,7 +81,7 @@ def prepare_turn(auth: AuthContext, question: str, conversation_id: uuid.UUID | 
     return Turn(auth.business_id, conversation_id, question, history)
 
 
-def _finish_turn(turn: Turn, answer: str, answered: bool) -> uuid.UUID:
+def _finish_turn(turn: Turn, answer: str, answered: bool, product_not_found: bool = False) -> uuid.UUID:
     with db.business_scope(turn.business_id) as session:
         message = Message(
             business_id=turn.business_id,
@@ -98,6 +98,17 @@ def _finish_turn(turn: Turn, answer: str, answered: bool) -> uuid.UUID:
                     conversation_id=turn.conversation_id,
                     question=turn.question,
                     reason="not_in_knowledge",
+                )
+            )
+        elif product_not_found:
+            # The Visitor got a real answer ("we do not sell that"). The question is kept anyway:
+            # it tells the Admin which Product people look for that the shop does not carry.
+            session.add(
+                UnansweredQuestion(
+                    business_id=turn.business_id,
+                    conversation_id=turn.conversation_id,
+                    question=turn.question,
+                    reason="product_not_found",
                 )
             )
         return message.id
@@ -189,7 +200,7 @@ def stream_turn(turn: Turn) -> Iterator[str]:
         if not answered:
             # The decline message is static text produced without an LLM stream, so send it whole.
             yield _sse("token", {"text": final["answer"]})
-        message_id = _finish_turn(turn, final["answer"], answered)
+        message_id = _finish_turn(turn, final["answer"], answered, bool(final.get("product_not_found")))
     except ModelError as exc:
         logger.warning("Conversation turn failed at the model provider: %s", exc)
         _record_model_error(turn)

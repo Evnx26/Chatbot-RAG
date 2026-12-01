@@ -34,7 +34,7 @@ def _docx_text(document) -> str:
     return "\n".join(blocks)
 
 
-def _decode_text(data: bytes) -> str:
+def decode_text(data: bytes) -> str:
     """UTF-8 (with or without BOM), UTF-16 with a BOM, or Windows-1252 (what Notepad saves
     as 'ANSI'). Anything else is rejected rather than stored as garbled text."""
     if data.startswith((b"\xff\xfe", b"\xfe\xff")):
@@ -59,7 +59,7 @@ def extract_text(filename: str, data: bytes) -> str:
         elif extension == ".docx":
             text = _docx_text(Document(io.BytesIO(data)))
         else:
-            text = _decode_text(data)
+            text = decode_text(data)
     except UnreadableFile:
         raise
     except Exception as exc:
