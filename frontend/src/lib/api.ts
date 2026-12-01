@@ -5,7 +5,7 @@ import "server-only";
 const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8000";
 
 type BackendInit = {
-  method?: "GET" | "POST" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "DELETE";
   json?: unknown;
   // Multipart body (file upload). Do not set Content-Type: fetch adds the boundary.
   form?: FormData;

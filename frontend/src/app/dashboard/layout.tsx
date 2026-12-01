@@ -13,6 +13,9 @@ export default function DashboardLayout({ children }: LayoutProps<"/dashboard">)
           <Link href="/dashboard/knowledge" className="hover:underline">
             Knowledge
           </Link>
+          <Link href="/dashboard/products" className="hover:underline">
+            Product
+          </Link>
         </nav>
         {/* The session read stays out of the layout's top level (see Next.js auth guide). */}
         <Suspense fallback={<div className="h-9" />}>
