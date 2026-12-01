@@ -41,6 +41,7 @@ from scoring import (  # noqa: E402
     first_evidence_rank,
     is_correct,
     looks_like_refusal,
+    normalise,
     readable_in_english,
 )
 
@@ -114,6 +115,17 @@ def upload_knowledge(client: httpx.Client, headers: dict) -> int:
         res.raise_for_status()
         chunks += res.json()["chunk_count"]
     return chunks
+
+
+def upload_catalog(client: httpx.Client, headers: dict) -> int:
+    """The demo catalog goes in through the same CSV import the Admin uses."""
+    from app.seed import CATALOG_CSV
+
+    res = client.post(
+        "/products/import", files={"file": (CATALOG_CSV.name, CATALOG_CSV.read_bytes(), "text/csv")}, headers=headers
+    )
+    res.raise_for_status()
+    return res.json()["created"] + res.json()["updated"]
 
 
 def send_message(
@@ -194,6 +206,14 @@ def measure_retrieval(business_id: str, turns: list[str], bot_answers: list[str]
 # --- reporting ---
 
 
+def seconds(value: float | None) -> str:
+    return "-" if value is None else f"{value:.1f} detik"
+
+
+def decimals(value: float | None) -> str:
+    return "-" if value is None else f"{value:.3f}"
+
+
 def pct(part: int, whole: int) -> str:
     return f"{part / whole:.0%}" if whole else "-"
 
@@ -201,20 +221,28 @@ def pct(part: int, whole: int) -> str:
 def question_ok(row: dict) -> bool:
     if row["error"]:
         return False
-    if row["kind"] == "answerable":
+    if row["kind"] in ("answerable", "not_sold"):
         return bool(row["answered"]) and row["correct"]
     return row["answered"] is False
 
 
 def summarise(rows: list[dict], logged: dict[str, set[str]]) -> dict:
-    answerable = [r for r in rows if r["kind"] == "answerable"]
-    traps = [r for r in rows if r["kind"] == "trap"]
+    # The Knowledge metrics are computed on Knowledge questions only, so they stay comparable
+    # with every run before the catalog existed. Catalog questions get their own metrics.
+    knowledge = [r for r in rows if r["source"] == "knowledge"]
+    catalog = [r for r in rows if r["source"] == "catalog"]
+    answerable = [r for r in knowledge if r["kind"] == "answerable"]
+    traps = [r for r in knowledge if r["kind"] == "trap"]
+    catalog_answerable = [r for r in catalog if r["kind"] == "answerable"]
+    not_sold = [r for r in catalog if r["kind"] == "not_sold"]
+    not_sold_logged = [r for r in not_sold if r["turns"][-1] in logged.get("product_not_found", set())]
     ok_ans = [r for r in answerable if question_ok(r)]
     with_gold = [r for r in answerable if "recall" in r]
     trap_declined = [r for r in traps if r["answered"] is False and not r["error"]]
     trap_logged = [r for r in trap_declined if r["turns"][-1] in logged.get("not_in_knowledge", set())]
     english_declines = [r for r in trap_declined if r["category"] == "trap_english"]
-    ttfts = [r["first_token_s"] for r in rows if r["first_token_s"]]
+    ttfts = [r["first_token_s"] for r in knowledge if r["first_token_s"]]
+    catalog_ttfts = [r["first_token_s"] for r in catalog if r["first_token_s"]]
     totals = [r["total_s"] for r in rows]
     top1_ans = [r["top1_distance"] for r in answerable if r.get("top1_distance") is not None]
     top1_trap = [r["top1_distance"] for r in traps if r.get("top1_distance") is not None]
@@ -224,7 +252,15 @@ def summarise(rows: list[dict], logged: dict[str, set[str]]) -> dict:
         "accuracy": (len(ok_ans), len(answerable)),
         "false_refusal": (sum(1 for r in answerable if r["answered"] is False and not r["error"]), len(answerable)),
         "wrong_answer": (sum(1 for r in answerable if r["answered"] and not r["correct"]), len(answerable)),
-        "refusal_text": (sum(1 for r in rows if r["answered"] and looks_like_refusal(r["answer"])), len(rows)),
+        "refusal_text": (sum(1 for r in knowledge if r["answered"] and looks_like_refusal(r["answer"])), len(knowledge)),
+        "catalog_accuracy": (sum(1 for r in catalog_answerable if question_ok(r)), len(catalog_answerable)),
+        "catalog_declined": (
+            sum(1 for r in catalog_answerable if r["answered"] is False and not r["error"]),
+            len(catalog_answerable),
+        ),
+        "not_sold_ok": (sum(1 for r in not_sold if question_ok(r)), len(not_sold)),
+        "not_sold_logged": (len(not_sold_logged), len(not_sold)),
+        "catalog_ttft_median": statistics.median(catalog_ttfts) if catalog_ttfts else None,
         "trap_refused": (len(trap_declined), len(traps)),
         "trap_logged": (len(trap_logged), len(traps)),
         # An English Visitor must get an English decline (the persona rule).
@@ -237,8 +273,8 @@ def summarise(rows: list[dict], logged: dict[str, set[str]]) -> dict:
         "recall": (sum(1 for r in with_gold if r["recall"]), len(with_gold)),
         "recall_after_filter": (sum(1 for r in with_gold if r["recall_after_filter"]), len(with_gold)),
         "rank1": (sum(1 for r in with_gold if r.get("rank") == 1), len(with_gold)),
-        "mrr": statistics.mean((1 / r["rank"]) if r.get("rank") else 0.0 for r in with_gold) if with_gold else 0.0,
-        "ttft_median": statistics.median(ttfts) if ttfts else 0.0,
+        "mrr": statistics.mean((1 / r["rank"]) if r.get("rank") else 0.0 for r in with_gold) if with_gold else None,
+        "ttft_median": statistics.median(ttfts) if ttfts else None,
         "total_p90": sorted(totals)[int(0.9 * (len(totals) - 1))] if totals else 0.0,
         "top1_answerable": (min(top1_ans), max(top1_ans)) if top1_ans else None,
         "top1_trap": (min(top1_trap), max(top1_trap)) if top1_trap else None,
@@ -253,7 +289,7 @@ def by_category(rows: list[dict]) -> list[tuple[str, int, int]]:
     return [(name, ok, total) for name, (total, ok) in categories.items()]
 
 
-def write_reports(args, rows, summary, chunks, models_used) -> None:
+def write_reports(args, rows, summary, chunks, products, models_used) -> None:
     today = datetime.now().strftime("%Y-%m-%d")
     s = summary
     ratio = lambda key: f"{pct(*s[key])} ({s[key][0]}/{s[key][1]})"  # noqa: E731
@@ -264,7 +300,8 @@ def write_reports(args, rows, summary, chunks, models_used) -> None:
         f"Dijalankan {today}, label `{args.label}`, split `{args.split}`. Model chat `{models_used[0]}`, "
         f"embedding `{models_used[1]}`. Business eval dibuat baru untuk run ini"
         f"{' dan dibiarkan (--keep)' if args.keep else ' dan dihapus sesudahnya'}. "
-        f"Knowledge: 5 berkas, {chunks} chunk. Dataset: `backend/evals/toko_demo_questions.json`.",
+        f"Knowledge: 5 berkas, {chunks} chunk. Katalog: {products} Product dari `app/seed_data/toko_demo_products.csv`. "
+        "Dataset: `backend/evals/toko_demo_questions.json`.",
         "",
         "## Ringkasan",
         "",
@@ -276,16 +313,21 @@ def write_reports(args, rows, summary, chunks, models_used) -> None:
         f"| Jebakan ditolak (tidak mengarang) | {ratio('trap_refused')} |",
         f"| Jebakan tercatat sebagai Unanswered Question | {ratio('trap_logged')} |",
         f"| Penolakan untuk pertanyaan Inggris terbaca dalam bahasa Inggris | {ratio('decline_english')} |",
-        f"| Dijawab (`answered=True`) tapi isinya penolakan | {ratio('refusal_text')} |",
+        f"| Dijawab (`answered=True`) tapi isinya penolakan (Knowledge) | {ratio('refusal_text')} |",
+        f"| Katalog: akurasi pertanyaan Product | {ratio('catalog_accuracy')} |",
+        f"| Katalog: pertanyaan Product yang ditolak | {ratio('catalog_declined')} |",
+        f"| Katalog: Product tak dijual dijawab dengan benar | {ratio('not_sold_ok')} |",
+        f"| Katalog: Product tak dijual tercatat `product_not_found` | {ratio('not_sold_logged')} |",
         f"| Error model (setelah diulang) | {ratio('errors')} |",
         f"| Pertanyaan yang diulang karena error provider | {ratio('repeated')} |",
         f"| Recall@k (chunk berisi bukti sampai ke grader, sebelum filter jarak) | {ratio('recall')} |",
         f"| Recall setelah filter jarak | {ratio('recall_after_filter')} |",
         f"| Bukti di peringkat 1 (kedalaman {RANK_DEPTH}) | {ratio('rank1')} |",
-        f"| MRR peringkat bukti pertama (kedalaman {RANK_DEPTH}) | {s['mrr']:.3f} |",
+        f"| MRR peringkat bukti pertama (kedalaman {RANK_DEPTH}) | {decimals(s['mrr'])} |",
         f"| Jarak top-1, bisa dijawab | {top1('top1_answerable')} |",
         f"| Jarak top-1, jebakan | {top1('top1_trap')} |",
-        f"| Median waktu sampai token pertama | {s['ttft_median']:.1f} detik |",
+        f"| Median waktu sampai token pertama (Knowledge) | {seconds(s['ttft_median'])} |",
+        f"| Median waktu sampai token pertama (katalog) | {seconds(s['catalog_ttft_median'])} |",
         f"| Persentil 90 waktu total | {s['total_p90']:.1f} detik |",
         "",
         "## Per kategori",
@@ -317,8 +359,8 @@ def write_reports(args, rows, summary, chunks, models_used) -> None:
         history.write_text(
             "# Riwayat eval\n\nSatu baris per run, supaya perubahan skor bisa dikaitkan ke langkah yang menyebabkannya. "
             "Run dev boleh berulang; run hold-out hanya sekali, di akhir.\n\n"
-            "| Tanggal | Label | Split | Akurasi | Ditolak (bisa dijawab) | Jebakan ditolak | Tercatat | Recall@k | Error | TTFT median | MRR |\n"
-            "|---|---|---|---|---|---|---|---|---|---|---|\n",
+            "| Tanggal | Label | Split | Akurasi | Ditolak (bisa dijawab) | Jebakan ditolak | Tercatat | Recall@k | Error | TTFT median | MRR | Katalog | Tak dijual tercatat |\n"
+            "|---|---|---|---|---|---|---|---|---|---|---|---|---|\n",
             encoding="utf-8",
         )
     with history.open("a", encoding="utf-8") as f:
@@ -326,7 +368,7 @@ def write_reports(args, rows, summary, chunks, models_used) -> None:
             f"| {today} | {args.label} | {args.split} | {ratio('accuracy')} | {ratio('false_refusal')} | "
             f"{ratio('trap_refused')} | {ratio('trap_logged')} | {ratio('recall')} | "
             f"{ratio('errors')}{' ⚠ tercemar' if s['errors'][0] / max(1, s['errors'][1]) > ERROR_WARNING_SHARE else ''} | "
-            f"{s['ttft_median']:.1f} detik | {s['mrr']:.3f} |\n"
+            f"{seconds(s['ttft_median'])} | {decimals(s['mrr'])} | {ratio('catalog_accuracy')} | {ratio('not_sold_logged')} |\n"
         )
 
 
@@ -339,6 +381,10 @@ def main() -> None:
     parser.add_argument("--retry-wait", type=float, default=30.0, help="base pause in seconds before a repeat (grows per repeat)")
     parser.add_argument("--split", choices=["dev", "holdout", "all"], default="dev")
     parser.add_argument("--label", default="run", help="name of this run in docs/eval-history.md")
+    parser.add_argument(
+        "--source", choices=["knowledge", "catalog", "all"], default="all",
+        help="which half of the dataset to ask; the hold-out of each half is run ONCE, separately",
+    )
     parser.add_argument("--only", default="", help="comma-separated question ids (debugging; skews the metrics)")
     parser.add_argument("--keep", action="store_true", help="keep the eval Business instead of deleting it")
     parser.add_argument("--write", action="store_true", help="write docs/eval-results.md and append to docs/eval-history.md")
@@ -351,7 +397,9 @@ def main() -> None:
     wanted = {i.strip() for i in args.only.split(",") if i.strip()}
     questions = [
         q for q in questions
-        if (not wanted or q["id"] in wanted) and (args.split == "all" or q["split"] == args.split)
+        if (not wanted or q["id"] in wanted)
+        and (args.split == "all" or q["split"] == args.split)
+        and (args.source == "all" or q["source"] == args.source)
     ]
 
     rows: list[dict] = []
@@ -360,7 +408,11 @@ def main() -> None:
         headers, business_id, credentials = signup_fresh_business(client)
         try:
             chunks = upload_knowledge(client, headers)
-            print(f"Business eval {business_id[:8]} dibuat, {chunks} chunk diunggah. {len(questions)} pertanyaan ({args.split}).\n")
+            products = upload_catalog(client, headers)
+            print(
+                f"Business eval {business_id[:8]} dibuat, {chunks} chunk dan {products} Product diunggah. "
+                f"{len(questions)} pertanyaan ({args.split}).\n"
+            )
             for q in questions:
                 # A provider failure (typically HTTP 429 on the free tier) says nothing about answer
                 # quality, so the whole question is asked again, in a fresh conversation, after a
@@ -381,18 +433,21 @@ def main() -> None:
                         continue
                     break
                 row = {**q, **last, "correct": None, "retries": retries}
-                if q["kind"] == "answerable" and not last["error"]:
-                    row["correct"] = is_correct(last["answer"], q["expect"])
-                try:
-                    row.update(measure_retrieval(business_id, q["turns"], bot_answers[:-1], q.get("gold")))
-                except Exception as exc:  # retrieval metrics must never abort the run
-                    row["retrieval_error"] = str(exc)[:80]
+                if q["kind"] in ("answerable", "not_sold") and not last["error"]:
+                    row["correct"] = is_correct(last["answer"], q["expect"]) and not any(
+                        normalise(phrase) in normalise(last["answer"]) for phrase in q.get("forbid", [])
+                    )
+                if q["source"] == "knowledge":  # retrieval metrics describe the Knowledge path only
+                    try:
+                        row.update(measure_retrieval(business_id, q["turns"], bot_answers[:-1], q.get("gold")))
+                    except Exception as exc:  # retrieval metrics must never abort the run
+                        row["retrieval_error"] = str(exc)[:80]
                 rows.append(row)
                 mark = "✓" if question_ok(row) else "✗"
                 recall = "" if "recall" not in row else (" recall=✓" if row["recall"] else " recall=✗")
                 flag = f" ERROR({last['error'][:40]})" if last["error"] else ""
                 flag += f" (diulang {retries}x)" if retries else ""
-                print(f"{mark} {q['id']:4} [{q['category']:12}] answered={row['answered']!s:5}{recall}{flag}  {q['turns'][-1][:60]}")
+                print(f"{mark} {q['id']:4} [{q['category']:23}] answered={row['answered']!s:5}{recall}{flag}  {q['turns'][-1][:60]}")
 
             relogin(client, headers, credentials)  # the token may have expired during a slow run
             res = client.get("/unanswered-questions", headers=headers)
@@ -421,7 +476,11 @@ def main() -> None:
     show("Jebakan ditolak", "trap_refused")
     show("Jebakan tercatat sebagai Unanswered Question", "trap_logged")
     show("Penolakan Inggris terbaca dalam bahasa Inggris", "decline_english")
-    show("Dijawab tapi isinya penolakan", "refusal_text")
+    show("Dijawab tapi isinya penolakan (Knowledge)", "refusal_text")
+    show("Katalog: akurasi pertanyaan Product", "catalog_accuracy")
+    show("Katalog: pertanyaan Product yang ditolak", "catalog_declined")
+    show("Katalog: Product tak dijual dijawab dengan benar", "not_sold_ok")
+    show("Katalog: Product tak dijual tercatat product_not_found", "not_sold_logged")
     show("Error model (setelah diulang)", "errors")
     show("Pertanyaan yang diulang karena error provider", "repeated")
     if summary["errors"][0] / max(1, summary["errors"][1]) > ERROR_WARNING_SHARE:
@@ -432,14 +491,15 @@ def main() -> None:
     show("Recall@k (sebelum filter jarak)", "recall")
     show("Recall setelah filter jarak", "recall_after_filter")
     show("Bukti di peringkat 1", "rank1")
-    print(f"{'MRR peringkat bukti pertama (kedalaman ' + str(RANK_DEPTH) + ')':62} {summary['mrr']:>5.3f}")
-    print(f"{'Median waktu sampai token pertama':62} {summary['ttft_median']:>4.1f}s")
+    print(f"{'MRR peringkat bukti pertama (kedalaman ' + str(RANK_DEPTH) + ')':62} {decimals(summary['mrr']):>5}")
+    print(f"{'Median waktu sampai token pertama (Knowledge)':62} {seconds(summary['ttft_median']):>9}")
+    print(f"{'Median waktu sampai token pertama (katalog)':62} {seconds(summary['catalog_ttft_median']):>9}")
     for name, ok, total in sorted(by_category(rows)):
         print(f"   {name:14} {ok}/{total}")
 
     if args.write:
         models_used = (os.environ.get("LLM_MODEL", "?"), os.environ.get("EMBEDDING_MODEL", "?"))
-        write_reports(args, rows, summary, chunks, models_used)
+        write_reports(args, rows, summary, chunks, products, models_used)
         print("\nDitulis: docs/eval-results.md dan docs/eval-history.md")
 
 

@@ -29,11 +29,14 @@ KNOWLEDGE = {p.name: p.read_text(encoding="utf-8") for p in sorted((EVALS / "kno
 ALL_KNOWLEDGE = normalise(" ".join(KNOWLEDGE.values()))
 FAQ = normalise(KNOWLEDGE["toko_demo_faq.md"])
 
-ANSWERABLE = [q for q in QUESTIONS if q["kind"] == "answerable"]
+ANSWERABLE = [q for q in QUESTIONS if q["kind"] == "answerable" and q["source"] == "knowledge"]
 TRAPS = [q for q in QUESTIONS if q["kind"] == "trap"]
+CATALOG_QUESTIONS = [q for q in QUESTIONS if q["source"] == "catalog"]
 CATEGORIES = {
     "factual", "informal", "inference", "negation", "multi_fact", "english", "multi_turn",
     "trap_plain", "trap_near", "trap_english",
+    "catalog_stock", "catalog_soldout", "catalog_missing_variant", "catalog_filter",
+    "catalog_english", "catalog_mixed", "catalog_not_sold",
 }
 
 
@@ -41,7 +44,10 @@ def test_ids_are_unique_and_fields_are_valid():
     ids = [q["id"] for q in QUESTIONS]
     assert len(ids) == len(set(ids))
     for q in QUESTIONS:
-        assert q["kind"] in {"answerable", "trap"}
+        assert q["kind"] in {"answerable", "trap", "not_sold"}
+        assert q["source"] in {"knowledge", "catalog"}
+        assert (q["source"] == "catalog") == q["category"].startswith("catalog_")
+        assert (q["kind"] == "not_sold") == (q["category"] == "catalog_not_sold")
         assert q["category"] in CATEGORIES
         assert q["split"] in {"dev", "holdout"}
         assert q["turns"] and all(turn.strip() for turn in q["turns"])

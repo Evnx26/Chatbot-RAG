@@ -44,17 +44,28 @@ uv run python scripts/probe_models.py --embedding <id>,<id> --chat <id>,<id>
 
 Dimensi output model embedding harus sama dengan `EMBEDDING_DIM` di `backend/app/config.py`. Setelah mengubah `.env`, jalankan ulang `docker compose up -d`.
 
+## Katalog Product
+
+Landing page Toko Demo (`http://localhost:3000`) membaca katalog dari API publik `GET /public/businesses/toko-demo/products` (tanpa login, hanya Product aktif). Admin mengelola katalog di dashboard, halaman **Product**: tambah dan ubah Product beserta Variant-nya, hapus, atau impor dari CSV. Seed mengisi Toko Demo dengan 17 Product dan 70 Variant dari `backend/app/seed_data/toko_demo_products.csv`, lewat jalur impor yang sama dengan yang dipakai Admin.
+
+- **Variant** adalah kombinasi warna dan ukuran dengan stoknya sendiri. Warna disimpan huruf kecil dan ukuran huruf besar ("hitam", "M", "ALL SIZE"), supaya pencarian tidak bergantung pada ejaan.
+- **Stok untuk Visitor hanya berupa label:** `tersedia`, `tinggal sedikit` (5 atau kurang), atau `habis`. Angka stok hanya terlihat oleh Admin, dan tidak pernah masuk ke respons publik maupun ke prompt bot.
+- **Impor CSV** (templat bisa diunduh di halaman Product): satu baris per Variant, kolom `nama, kategori, gender, harga, deskripsi, gambar, warna, ukuran, stok` (nama kolom Inggris dan pemisah `,` `;` tab juga dikenali). Product dengan nama yang sama diperbarui dan seluruh Variant-nya diganti, Product lain tidak disentuh. Semua atau tidak sama sekali: kalau ada baris yang salah, tidak ada yang diimpor dan setiap masalah ditampilkan beserta nomor barisnya.
+- **Bot memakai katalog lewat tool pencarian** (`search_catalog`, di graph LangGraph, berjalan paralel dengan retrieval Knowledge). Hasilnya otomatis dan sudah berupa teks jadi ("Rp179.000", "hitam M: tersedia"), jadi model hanya mengutip, tidak menghitung atau memformat. Business tanpa Product tidak membayar panggilan tambahan.
+- **Product yang tidak dijual** dijawab "belum ada" (`answered=true`) dan dicatat sebagai Unanswered Question dengan alasan `product_not_found`, sebagai sinyal permintaan untuk Admin. Varian yang tidak ada (misalnya "rok hitam XL" padahal hanya S sampai L) dijawab dengan alternatif yang ada, dan tidak dicatat.
+
 ## Evaluasi RAG
 
-Dengan stack berjalan dan key terisi, eval membuat Business baru di setiap run (dihapus sesudahnya, jadi data Toko Demo dan run sebelumnya tidak ikut terhitung), mengunggah 5 berkas Knowledge dari `backend/evals/knowledge/` (FAQ Toko Demo plus 4 berkas pengecoh, sekitar 6× `TOP_K` chunk), lalu menanyakan 56 pertanyaan lewat `POST /conversations/messages`:
+Dengan stack berjalan dan key terisi, eval membuat Business baru di setiap run (dihapus sesudahnya, jadi data Toko Demo dan run sebelumnya tidak ikut terhitung), mengunggah 5 berkas Knowledge dari `backend/evals/knowledge/` (FAQ Toko Demo plus 4 berkas pengecoh, sekitar 6× `TOP_K` chunk), mengimpor katalog demo (17 Product), lalu menanyakan 87 pertanyaan (54 Knowledge, 33 katalog; hanya split yang dipilih) lewat `POST /conversations/messages`:
 
 ```powershell
 cd backend
 uv run python evals/run_eval.py --label <nama-langkah> --write     # split dev, untuk menyetel
-uv run python evals/run_eval.py --split holdout --label akhir --write   # hold-out: jalankan SEKALI, di akhir
+uv run python evals/run_eval.py --split holdout --source knowledge --label akhir --write   # hold-out: jalankan SEKALI per sumber, di akhir
+uv run python evals/run_eval.py --split holdout --source catalog --label akhir-katalog --write
 ```
 
-Dataset (`backend/evals/toko_demo_questions.json`) terbagi dalam kategori: faktual, informal/typo, inferensi, negasi, multi-fakta, bahasa Inggris, percakapan multi-giliran, dan tiga jenis jebakan (biasa, "hampir bisa disimpulkan", Inggris). Sekitar sepertiganya hold-out. Test offline (`tests/test_eval_dataset.py`) memastikan bukti tiap pertanyaan ada di Knowledge dan setiap jebakan benar-benar tidak terjawab oleh Knowledge.
+Dataset (`backend/evals/toko_demo_questions.json`) terbagi dalam kategori: faktual, informal/typo, inferensi, negasi, multi-fakta, bahasa Inggris, percakapan multi-giliran, dan tiga jenis jebakan (biasa, "hampir bisa disimpulkan", Inggris). Pertanyaan katalog (kolom `source`) punya kategori sendiri: stok, habis, Variant yang tidak ada, filter harga/gender, bahasa Inggris, campuran dengan Knowledge, dan Product yang tidak dijual. Sekitar sepertiganya hold-out. Test offline (`tests/test_eval_dataset.py`) memastikan bukti tiap pertanyaan ada di Knowledge dan setiap jebakan benar-benar tidak terjawab oleh Knowledge; `tests/test_eval_catalog.py` menjalankan argumen pencarian yang benar untuk tiap pertanyaan katalog terhadap katalog demo, untuk membuktikan jawaban yang diharapkan memang bisa diturunkan dari hasil alat.
 
 Beberapa metrik dilaporkan bersamaan karena masing-masing bisa "dicurangi" sendirian: akurasi pada pertanyaan yang bisa dijawab, pertanyaan sah yang ditolak, jebakan yang ditolak dan tercatat, error model, jawaban yang sebenarnya penolakan, dan recall@k (apakah chunk berisi bukti sampai ke grader). Bot yang selalu menjawab "tidak tahu" lolos jebakan tapi gagal akurasi.
 
@@ -80,6 +91,8 @@ Hal yang perlu dibaca bersama angka itu:
 - **Rate limit API free tier** membuat 18–22% pertanyaan harus diulang otomatis pada run terakhir (dilaporkan di `docs/eval-results.md`). Dua run lain di riwayat ditandai tercemar dan skornya tidak dipakai. Waktu sampai token pertama di run itu 7 sampai 9 detik; saat API longgar sebelumnya 3,5 sampai 5 detik.
 - Dataset punya satu pertanyaan inferensi yang kadang gagal antar run (A07, "COD ke luar Jawa?"). Di run terakhir lolos.
 - Tiga perubahan yang diusulkan review dicoba dan **ditolak** karena datanya tidak mendukung (kondensasi tiap giliran, chunking per heading, dan hybrid search tidak dikerjakan karena recall sudah 100%). Alasan lengkapnya ada di [docs/eval-history.md](docs/eval-history.md).
+
+**Hasil katalog (Fase 2).** Dev: 19 sampai 20 dari 21 pertanyaan Product benar dan 4/4 Product tidak dijual dijawab dan tercatat `product_not_found` (run `catalog-2` dan `catalog-3-terms`; dua pertanyaan, C43 dan C51, berganti-ganti lolos antar run); metrik Knowledge tidak bergeser (28/28, jebakan 9/9) dan waktu sampai token pertama Knowledge tetap sekitar 8 detik, dan di satu run yang tidak dibatasi tidak terlihat tambahan waktu tunggu dari alat katalog yang berjalan paralel. Hold-out katalog (8 pertanyaan, dijalankan sekali): 7/7 dan 1/1, tetapi prompt perencana diperbaiki sesudah kegagalan dev dengan contoh yang sama dengan empat pertanyaan hold-out itu, jadi hanya 4 yang bersih (4/4); `docs/eval-results.md` kini berisi rincian run hold-out katalog itu. Satu kegagalan dev tersisa adalah label yang terlalu ketat, bukan jawaban salah. Keterbatasan yang diketahui: pertanyaan campuran katalog dan kebijakan ("rok hitam M ada? bisa diretur?") kadang hanya terjawab bagian katalognya, karena retrieval Knowledge memakai seluruh pertanyaan. Perincian, termasuk empat pertanyaan jebakan lama yang dipindahkan dan konflik data FAQ vs katalog yang ditemukan eval, ada di [docs/eval-history.md](docs/eval-history.md).
 
 Embedding bisa disimpan di disk selama pengembangan (`EMBEDDING_CACHE_DIR`, sudah diatur di `docker-compose.yml` ke `.cache/embeddings`) agar run berulang tidak menghabiskan rate limit.
 

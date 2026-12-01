@@ -30,7 +30,7 @@ Status: ⬜ belum · 🟨 sedang · ✅ selesai
 - Pertanyaan jebakan tercatat sebagai Unanswered Question.
 - Skor eval tercatat di README.
 
-## ⬜ Fase 2 – Katalog Product & Landing Page
+## ✅ Fase 2 – Katalog Product & Landing Page
 
 - CRUD Product dan import CSV, plus halaman Product di dashboard.
 - Landing page fashion Toko Demo (baju, celana, rok, aksesoris pria dan wanita) yang membaca katalog dari API.

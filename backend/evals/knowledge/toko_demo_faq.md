@@ -44,7 +44,7 @@ Kemeja pria tersedia ukuran S sampai XXL dengan potongan regular fit.
 
 Celana pria tersedia ukuran 28 sampai 36 (lingkar pinggang dalam inci).
 
-Rok wanita berukuran all size fit to L dan berpinggang karet.
+Rok plisket berukuran all size fit to L dan berpinggang karet. Rok mini denim dan rok span midi tersedia ukuran S, M, dan L.
 
 Dress wanita tersedia ukuran S, M, dan L. Ukuran M cocok untuk lingkar dada 88 cm.
 
