@@ -1,42 +1,35 @@
+import { FileText } from "lucide-react";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { Card, EmptyState, PageHeader, ReadDot } from "@/components/ui";
 import { backendFetch } from "@/lib/api";
 import { requireSessionToken } from "@/lib/auth";
+import { formatCount, formatDate, formatSize, type Knowledge } from "@/lib/knowledge";
 import { deleteKnowledge } from "./actions";
 import { DeleteButton } from "./delete-button";
 import { UploadForm } from "./upload-form";
 
 export const metadata = { title: "Knowledge · Chatbot RAG UMKM" };
 
-type Knowledge = {
-  id: string;
-  filename: string;
-  byte_size: number;
-  chunk_count: number;
-  created_at: string;
-};
-
 export default function KnowledgePage() {
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-8">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">Knowledge</h1>
-        <p className="mt-1 text-sm text-foreground/60">
-          Informasi yang dipakai chatbot untuk menjawab Visitor. Chatbot hanya menjawab dari isi
-          file di sini.
-        </p>
+    <div className="space-y-8">
+      <PageHeader
+        title="Knowledge"
+        description="Informasi yang dipakai chatbot untuk menjawab Visitor. Chatbot hanya menjawab dari isi file di sini."
+      />
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+        {/* First in reading order on small screens, the side column on wide ones. */}
+        <Card className="p-5 lg:sticky lg:top-10 lg:order-last">
+          <UploadForm />
+        </Card>
+        {/* Reading the session is request-time data, so the list sits inside <Suspense>. */}
+        <Suspense fallback={<p className="text-sm text-fg-2">Memuat daftar…</p>}>
+          <KnowledgeList />
+        </Suspense>
       </div>
-      <UploadForm />
-      {/* Reading the session is request-time data, so the list sits inside <Suspense>. */}
-      <Suspense fallback={<p className="text-sm text-foreground/60">Memuat daftar…</p>}>
-        <KnowledgeList />
-      </Suspense>
     </div>
   );
-}
-
-function formatSize(bytes: number): string {
-  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
 async function KnowledgeList() {
@@ -47,30 +40,38 @@ async function KnowledgeList() {
   const items: Knowledge[] = await res.json();
 
   if (items.length === 0) {
-    return (
-      <p className="rounded-lg border border-dashed border-foreground/20 px-4 py-8 text-center text-sm text-foreground/60">
-        Belum ada Knowledge. Unggah file pertama Anda di atas.
-      </p>
-    );
+    return <EmptyState>Belum ada Knowledge. Unggah file pertama Anda.</EmptyState>;
   }
 
+  const chunks = items.reduce((sum, k) => sum + k.chunk_count, 0);
+
   return (
-    <ul className="divide-y divide-foreground/10 rounded-lg border border-foreground/10">
-      {items.map((item) => (
-        <li key={item.id} className="flex items-center justify-between gap-4 px-4 py-3">
-          <div className="min-w-0">
-            <p className="truncate text-sm font-medium">{item.filename}</p>
-            <p className="text-xs text-foreground/60">
-              {item.chunk_count} bagian · {formatSize(item.byte_size)} ·{" "}
-              {new Date(item.created_at).toLocaleDateString("id-ID", { dateStyle: "medium" })}
-            </p>
-          </div>
-          <form action={deleteKnowledge}>
-            <input type="hidden" name="id" value={item.id} />
-            <DeleteButton filename={item.filename} />
-          </form>
-        </li>
-      ))}
-    </ul>
+    <Card className="rise-in overflow-hidden">
+      <div className="flex items-center justify-between gap-4 border-b border-line px-5 py-3">
+        <ReadDot read label="Dibaca chatbot" />
+        <span className="font-mono text-xs text-fg-3 tabular-nums">
+          {formatCount(items.length)} file · {formatCount(chunks)} bagian
+        </span>
+      </div>
+      <ul className="divide-y divide-line">
+        {items.map((item) => (
+          <li key={item.id} className="flex items-center gap-4 px-5 py-3">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-raised text-fg-3">
+              <FileText aria-hidden size={16} strokeWidth={1.5} />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm text-fg">{item.filename}</p>
+              <p className="mt-1 font-mono text-xs text-fg-3 tabular-nums">
+                {formatCount(item.chunk_count)} bagian · {formatSize(item.byte_size)} · {formatDate(item.created_at)}
+              </p>
+            </div>
+            <form action={deleteKnowledge}>
+              <input type="hidden" name="id" value={item.id} />
+              <DeleteButton filename={item.filename} />
+            </form>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }

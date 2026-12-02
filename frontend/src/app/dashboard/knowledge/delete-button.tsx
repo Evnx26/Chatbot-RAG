@@ -1,5 +1,7 @@
 "use client";
 
+import { buttonRowDanger } from "@/components/ui";
+
 export function DeleteButton({ filename }: { filename: string }) {
   return (
     <button
@@ -9,7 +11,7 @@ export function DeleteButton({ filename }: { filename: string }) {
           event.preventDefault();
         }
       }}
-      className="rounded-lg border border-foreground/20 px-2.5 py-1 text-xs transition hover:bg-red-500/10 hover:text-red-600"
+      className={buttonRowDanger}
     >
       Hapus
     </button>
