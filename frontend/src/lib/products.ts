@@ -40,6 +40,30 @@ export type PublicProduct = {
   variants: PublicVariant[];
 };
 
+// Display colors for the dots next to a Product. Unknown names fall back to a neutral gray.
+export const COLOR_DOTS: Record<string, string> = {
+  hitam: "#171717",
+  putih: "#ffffff",
+  merah: "#dc2626",
+  "merah muda": "#f9a8d4",
+  biru: "#2563eb",
+  "biru muda": "#93c5fd",
+  "biru tua": "#1e40af",
+  navy: "#1e3a8a",
+  hijau: "#16a34a",
+  krem: "#f3e5c8",
+  "abu-abu": "#9ca3af",
+  cokelat: "#78350f",
+  khaki: "#c3b091",
+  kuning: "#facc15",
+  ungu: "#7c3aed",
+};
+
+/** Swatch color for a Variant color name; unknown names fall back to a neutral gray. */
+export function swatch(color: string): string {
+  return COLOR_DOTS[color.trim().toLowerCase()] ?? "#d4d4d8";
+}
+
 export function formatRupiah(amount: number): string {
   return "Rp" + amount.toLocaleString("id-ID");
 }

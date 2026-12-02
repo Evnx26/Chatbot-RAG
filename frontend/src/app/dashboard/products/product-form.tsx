@@ -1,14 +1,11 @@
 "use client";
 
 import { useActionState, useState } from "react";
-import { FormError, SubmitButton } from "@/components/ui";
-import { CATEGORIES, GENDERS } from "@/lib/products";
+import { buttonRowDanger, buttonSecondary, Card, FormError, inputClass, labelClass, SubmitButton } from "@/components/ui";
+import { CATEGORIES, GENDERS, swatch } from "@/lib/products";
 import { saveProduct, type ProductFormState, type ProductFormValues } from "./actions";
 
 type Row = { key: number; color: string; size: string; stock: string };
-
-const inputClass =
-  "block w-full rounded-lg border border-foreground/20 bg-background px-3 py-2 text-sm outline-none transition focus:border-foreground focus:ring-2 focus:ring-foreground/10";
 
 let nextKey = 1;
 function toRows(variants: ProductFormValues["variants"]): Row[] {
@@ -40,19 +37,19 @@ export function ProductForm({
 
   return (
     // `key` remounts the uncontrolled inputs whenever the server hands submitted values back.
-    <form action={formAction} className="space-y-6" key={JSON.stringify(state.values ?? null)}>
-      <div className="grid gap-4 sm:grid-cols-2">
+    <form action={formAction} className="space-y-8" key={JSON.stringify(state.values ?? null)}>
+      <Card className="grid gap-5 p-6 sm:grid-cols-2">
         <div className="sm:col-span-2">
-          <label htmlFor="name" className="block text-sm font-medium">
+          <label htmlFor="name" className={labelClass}>
             Nama Product
           </label>
-          <input id="name" name="name" defaultValue={values.name} required maxLength={120} className={`mt-1.5 ${inputClass}`} />
+          <input id="name" name="name" defaultValue={values.name} required maxLength={120} className={`mt-2 ${inputClass}`} />
         </div>
         <div>
-          <label htmlFor="category" className="block text-sm font-medium">
+          <label htmlFor="category" className={labelClass}>
             Kategori
           </label>
-          <select id="category" name="category" defaultValue={values.category || CATEGORIES[0]} className={`mt-1.5 ${inputClass}`}>
+          <select id="category" name="category" defaultValue={values.category || CATEGORIES[0]} className={`mt-2 ${inputClass}`}>
             {CATEGORIES.map((c) => (
               <option key={c} value={c}>
                 {c}
@@ -61,10 +58,10 @@ export function ProductForm({
           </select>
         </div>
         <div>
-          <label htmlFor="gender" className="block text-sm font-medium">
+          <label htmlFor="gender" className={labelClass}>
             Gender
           </label>
-          <select id="gender" name="gender" defaultValue={values.gender || GENDERS[0]} className={`mt-1.5 ${inputClass}`}>
+          <select id="gender" name="gender" defaultValue={values.gender || GENDERS[0]} className={`mt-2 ${inputClass}`}>
             {GENDERS.map((g) => (
               <option key={g} value={g}>
                 {g}
@@ -73,7 +70,7 @@ export function ProductForm({
           </select>
         </div>
         <div>
-          <label htmlFor="price" className="block text-sm font-medium">
+          <label htmlFor="price" className={labelClass}>
             Harga (rupiah)
           </label>
           <input
@@ -83,11 +80,11 @@ export function ProductForm({
             defaultValue={values.price}
             required
             placeholder="149000"
-            className={`mt-1.5 ${inputClass}`}
+            className={`mt-2 ${inputClass}`}
           />
         </div>
         <div>
-          <label htmlFor="image_url" className="block text-sm font-medium">
+          <label htmlFor="image_url" className={labelClass}>
             Tautan gambar (opsional)
           </label>
           <input
@@ -95,11 +92,11 @@ export function ProductForm({
             name="image_url"
             defaultValue={values.image_url}
             placeholder="https://…"
-            className={`mt-1.5 ${inputClass}`}
+            className={`mt-2 ${inputClass}`}
           />
         </div>
         <div className="sm:col-span-2">
-          <label htmlFor="description" className="block text-sm font-medium">
+          <label htmlFor="description" className={labelClass}>
             Deskripsi
           </label>
           <textarea
@@ -108,38 +105,46 @@ export function ProductForm({
             defaultValue={values.description}
             rows={3}
             maxLength={2000}
-            className={`mt-1.5 ${inputClass}`}
+            className={`mt-2 ${inputClass}`}
           />
         </div>
-        <label className="flex items-center gap-2 text-sm sm:col-span-2">
-          <input type="checkbox" name="is_active" defaultChecked={values.is_active} className="size-4" />
+        <label className="flex items-center gap-3 text-sm text-fg sm:col-span-2">
+          <input type="checkbox" name="is_active" defaultChecked={values.is_active} className="size-4 accent-[var(--accent)]" />
           Tampilkan di landing page dan jawaban chatbot
         </label>
-      </div>
+      </Card>
 
-      <fieldset className="space-y-3">
-        <legend className="text-sm font-medium">Variant</legend>
-        <p className="text-xs text-foreground/60">
+      <Card className="p-6">
+      <fieldset className="space-y-4">
+        <legend className="text-sm font-medium text-fg">Variant</legend>
+        <p className="text-xs leading-4 text-fg-3">
           Satu Variant = satu kombinasi warna dan ukuran, dengan stoknya sendiri. Pengunjung hanya
           melihat label (tersedia, tinggal sedikit, habis), bukan angka stok.
         </p>
-        {rows.length === 0 && <p className="text-sm text-foreground/60">Belum ada Variant.</p>}
+        {rows.length === 0 && <p className="text-sm text-fg-2">Belum ada Variant.</p>}
         {rows.map((row, index) => (
-          <div key={row.key} className="grid grid-cols-[1fr_1fr_6rem_auto] items-end gap-2">
+          <div key={row.key} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_96px_auto] items-end gap-2">
             <div>
-              <label className="block text-xs text-foreground/60" htmlFor={`color-${row.key}`}>
+              <label className="mb-1 block text-xs text-fg-3" htmlFor={`color-${row.key}`}>
                 Warna
               </label>
-              <input
-                id={`color-${row.key}`}
-                value={row.color}
-                onChange={(e) => update(row.key, { color: e.target.value })}
-                placeholder="hitam"
-                className={inputClass}
-              />
+              <div className="relative">
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute top-1/2 left-3 size-3 -translate-y-1/2 rounded-full shadow-[inset_0_0_0_1px_rgb(0_0_0/0.14)]"
+                  style={{ backgroundColor: row.color.trim() ? swatch(row.color) : "transparent" }}
+                />
+                <input
+                  id={`color-${row.key}`}
+                  value={row.color}
+                  onChange={(e) => update(row.key, { color: e.target.value })}
+                  placeholder="hitam"
+                  className={`pl-8 ${inputClass}`}
+                />
+              </div>
             </div>
             <div>
-              <label className="block text-xs text-foreground/60" htmlFor={`size-${row.key}`}>
+              <label className="mb-1 block text-xs text-fg-3" htmlFor={`size-${row.key}`}>
                 Ukuran
               </label>
               <input
@@ -151,7 +156,7 @@ export function ProductForm({
               />
             </div>
             <div>
-              <label className="block text-xs text-foreground/60" htmlFor={`stock-${row.key}`}>
+              <label className="mb-1 block text-xs text-fg-3" htmlFor={`stock-${row.key}`}>
                 Stok
               </label>
               <input
@@ -167,7 +172,7 @@ export function ProductForm({
               type="button"
               aria-label={`Hapus Variant #${index + 1}`}
               onClick={() => setRows((current) => current.filter((r) => r.key !== row.key))}
-              className="rounded-lg border border-foreground/20 px-2.5 py-2 text-xs transition hover:bg-red-500/10 hover:text-red-600"
+              className={`${buttonRowDanger} h-9`}
             >
               Hapus
             </button>
@@ -176,17 +181,18 @@ export function ProductForm({
         <button
           type="button"
           onClick={() => setRows((current) => [...current, { key: nextKey++, color: "", size: "", stock: "0" }])}
-          className="rounded-lg border border-foreground/20 px-3 py-1.5 text-sm transition hover:bg-foreground/5"
+          className={buttonSecondary}
         >
           Tambah Variant
         </button>
         <input type="hidden" name="variants" value={submittedVariants} />
       </fieldset>
+      </Card>
 
       <FormError message={state.error} />
-      <div className="max-w-40">
-        <SubmitButton pending={pending}>Simpan</SubmitButton>
-      </div>
+      <SubmitButton pending={pending} fullWidth={false}>
+        Simpan
+      </SubmitButton>
     </form>
   );
 }

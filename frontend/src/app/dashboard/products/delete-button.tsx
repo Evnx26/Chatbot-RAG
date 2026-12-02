@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { buttonRowDanger } from "@/components/ui";
 import { deleteProduct, type DeleteState } from "./actions";
 
 const initialState: DeleteState = {};
@@ -21,12 +22,12 @@ export function DeleteProduct({ id, name }: { id: string; name: string }) {
             event.preventDefault();
           }
         }}
-        className="rounded-lg border border-foreground/20 px-2.5 py-1 text-xs transition hover:bg-red-500/10 hover:text-red-600 disabled:opacity-50"
+        className={buttonRowDanger}
       >
         {pending ? "Menghapus…" : "Hapus"}
       </button>
       {state.error && (
-        <p role="alert" className="max-w-48 text-right text-xs text-red-600 dark:text-red-400">
+        <p role="alert" className="max-w-48 text-right text-xs text-negative">
           {state.error}
         </p>
       )}
